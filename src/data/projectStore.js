@@ -11,7 +11,7 @@ function segment(id) {
 
 function emptyProject() {
   return { schemaVersion: 1, project: null, scripts: [], assets: [], locations: null,
-    links: [], folderIgnores: [], sync: { binding: null, scripts: [], attempts: [] } };
+    links: [], folderIgnores: [] };
 }
 
 async function readJSON(filename, missing) {

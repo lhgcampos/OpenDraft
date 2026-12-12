@@ -4,7 +4,6 @@ const { randomUUID } = require('node:crypto');
 const { ProjectStore, syncDirectory } = require('./projectStore');
 const { registerProjectAssets } = require('./project_assets');
 const { registerProjectLibrary } = require('./project_library');
-const { registerDeviceSync } = require('./device_sync_store');
 const { importSqliteLibrary } = require('./import_sqlite_library');
 
 const previousAppId = 'com.proteus.opendraft';
@@ -103,7 +102,6 @@ async function registerLibraryIpc(register, { app, importLegacy = true }) {
   const store = new ProjectStore(directory);
   registerProjectLibrary(register, store, directory);
   registerProjectAssets(register, store, directory);
-  registerDeviceSync(register, store);
   return store;
 }
 

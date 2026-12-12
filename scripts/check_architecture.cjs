@@ -129,6 +129,9 @@ function inspect() {
     const targets = new Set();
     graph.set(file, targets);
     walk(program, node => {
+      if (file === 'src/preload/library_bridge.js' && node.type === 'StringLiteral' && /^sync[A-Z]/.test(node.value)) {
+        report('retired-device-sync-operation', file, node.value);
+      }
       const [specifier, eager] = moduleReference(node);
       if (typeof specifier === 'string') {
         const packageName = specifier.split('/').slice(0, specifier.startsWith('@') ? 2 : 1).join('/');

@@ -103,29 +103,33 @@ test('saves independent projects, checkpoints, links, templates and locations to
   assert.deepEqual((await reopened.libraryProjectList()).map(entry => entry.id), [other.id]);
 });
 
-test('keeps sync merges conditional on the project binding and the latest saved body', async t => {
-  const { app } = await temporaryProfile(t);
+test('opens and saves a project with metadata from a former sync binding', async t => {
+  const { app, userData } = await temporaryProfile(t);
   const library = await connect(app);
-  const { id } = await library.libraryProjectCreate({ name: 'Studio' });
-  const key = { projectId: id };
-  await library.librarySyncEnable({ ...key, scope: 'account', bindingId: 'binding', generation: 'first' });
-  const binding = await library.librarySyncBinding(key);
-  const created = await library.libraryScriptCreate({ ...key, data: { title: 'Pilot', content: doc('Old draft') } });
-  const script = { ...key, scriptId: created.meta.id };
-  const original = await library.librarySyncReadDeviceContent(script);
-  await library.libraryScriptSave({ ...script, data: { content: doc('Saved locally') } });
-  assert.equal(await library.librarySyncPullDeviceContent({ binding, meta: created.meta, body: doc('Old cloud'), original }), false);
+  const { id: projectId } = await library.libraryProjectCreate({ name: 'Studio' });
+  const { meta } = await library.libraryScriptCreate({
+    projectId,
+    data: { title: 'Pilot', content: doc('Draft stored on this device') },
+  });
+  const filename = path.join(userData, 'library', 'projects', projectId, 'project.json');
+  const existing = JSON.parse(await fs.readFile(filename, 'utf8'));
+  assert.equal(Object.hasOwn(existing, 'sync'), false);
+  const sync = {
+    binding: { enabled: 1, binding_id: 'legacy', scope: 'previous-account' },
+    scripts: [{ script_id: meta.id, base_content: doc('Old sync base') }],
+    attempts: [],
+  };
+  await fs.writeFile(filename, JSON.stringify({ ...existing, sync }));
 
-  const latest = await library.librarySyncReadDeviceContent(script);
-  await library.librarySyncDisable({ ...key, generation: 'disabled' });
-  assert.equal(await library.librarySyncPullDeviceContent({ binding, meta: created.meta, body: doc('Old cloud'), original: latest }), false);
-  const base = { script_id: created.meta.id, content_hash: 'good', cloud_revision: 'last', device_updated: '', cloud_updated: '' };
-  await library.librarySyncRememberScriptBase({ binding, base, content: created.content });
-  assert.deepEqual(await library.librarySyncScriptBaseContent(script), created.content);
-  assert.deepEqual((await library.librarySyncReadDeviceContent(script)).content, doc('Saved locally'));
-  assert.equal(await library.librarySyncRestart({ ...key, scope: 'different', bindingId: 'new', generation: 'new' }), true);
-  await library.librarySyncRememberScriptBase({ binding, base, content: created.content });
-  assert.deepEqual(await library.librarySyncScriptBases(key), []);
+  const reopened = await connect(app);
+  assert.ok(libraryInvokeChannels.every(channel => !channel.startsWith('library:sync')));
+  const script = { projectId, scriptId: meta.id };
+  assert.deepEqual((await reopened.libraryScriptRead(script)).content, doc('Draft stored on this device'));
+  await reopened.libraryScriptSave({ ...script, data: { content: doc('An offline edit') } });
+
+  assert.deepEqual((await reopened.libraryScriptRead(script)).content, doc('An offline edit'));
+  const saved = JSON.parse(await fs.readFile(filename, 'utf8'));
+  assert.deepEqual(saved.sync, sync);
 });
 
 test('imports a historical library including WAL data once, with its versions and media intact', async t => {
@@ -148,6 +152,7 @@ test('imports a historical library including WAL data once, with its versions an
     CREATE TABLE project_locations(project_id, data);
     CREATE TABLE script_files(script_id, project_id, path, format, synced_hash, synced_mtime, pending, last_error);
     CREATE TABLE project_folder_ignores(project_id, name);
+    CREATE TABLE device_project_sync(project_id, binding_id, enabled);
   `);
   const date = '2026-12-11T00:00:00Z';
   const scriptContent = doc('Original treatment.', 'paragraph');
@@ -163,6 +168,7 @@ test('imports a historical library including WAL data once, with its versions an
   db.prepare('INSERT INTO project_locations VALUES (?, ?)').run('old-project', '[{"id":"old-loc","name":"Legacy location"}]');
   db.prepare('INSERT INTO script_files VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run('old-script', 'old-project', path.join(userData, 'Treatment.fountain'), 'fountain', 'stored', 9, 1, 'offline');
   db.prepare('INSERT INTO project_folder_ignores VALUES (?, ?)').run('old-project', 'old.fountain');
+  db.prepare('INSERT INTO device_project_sync VALUES (?, ?, ?)').run('old-project', 'legacy-binding', 1);
   const originalDb = await fs.readFile(filename);
   const originalWal = await fs.readFile(filename + '-wal');
 
@@ -182,6 +188,8 @@ test('imports a historical library including WAL data once, with its versions an
   assert.equal(await fs.readFile(path.join(libraryDirectory, 'assets', 'old-project', 'photo.png'), 'utf8'), 'historical media');
   assert.equal((await library.libraryLinkList(script))[0].syncedHash, 'stored');
   assert.deepEqual(await library.libraryFolderIgnores(key), ['old.fountain']);
+  const imported = JSON.parse(await fs.readFile(path.join(libraryDirectory, 'projects', 'old-project', 'project.json')));
+  assert.equal(Object.hasOwn(imported, 'sync'), false);
   assert.deepEqual(await fs.readFile(filename), originalDb);
   assert.deepEqual(await fs.readFile(filename + '-wal'), originalWal);
 

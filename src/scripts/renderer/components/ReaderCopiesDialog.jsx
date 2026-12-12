@@ -21,7 +21,6 @@ import {
   errorCode, expiryChoiceFor, expiryTime, readerCopies, readerLink, refusalMessage,
 
 } from '../services/readerCopies.js';
-import { cloudCounterpart, supportsDeviceSync } from '../services/deviceProjectSync.js';
 import { PluginSlot } from './PluginSlot.jsx';
 import { useEditorStore } from '../stores/editorStore.js';
 import { useProjectStore } from '../stores/projectStore.js';
@@ -122,15 +121,12 @@ const ReaderCopiesDialog = ({ editor, onClose }) => {
     setBusy(true);
     setError(null);
     try {
-      // On the server a device project is its synced cloud counterpart: a
-      // live copy is read from there, so one that does not sync cannot have one.
-      const sourceProject = projectId && supportsDeviceSync() ? await cloudCounterpart(projectId) : projectId;
-      if (mode === 'live' && !sourceProject) {
+      if (mode === 'live' && !projectId) {
         setError(t('readerCopies.liveUnavailable'));
         return;
       }
       const made = await readerCopies.create(documentTitle || t('readerPage.untitled'), editor.getJSON() ,
-        { ...(sourceProject ? { project_id: sourceProject } : {}), script_id: scriptId }, { mode, expiresAt });
+        { ...(projectId ? { project_id: projectId } : {}), script_id: scriptId }, { mode, expiresAt });
       setCopies((prev) => [made, ...(Array.isArray(prev) ? prev : [])]);
       await copyLink(made.token);
     } catch (err) {

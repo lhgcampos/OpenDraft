@@ -9,7 +9,6 @@ import { BrowserRouter, HashRouter } from 'react-router-dom';
 import App from './App.jsx';
 import { initStorage } from './services/api.js';
 import { startOfflineCloudSync } from './services/offlineCloud.js';
-import { startDeviceProjectSync } from './services/deviceProjectSync.js';
 import { initScratchAssets } from './services/scratchAssets.js';
 import { scheduleScratchSweep } from './services/scratchSweep.js';
 import { initDemoInfo } from './services/demoInfo.js';
@@ -247,7 +246,6 @@ async function init() {
   await initStorage();
   if (onlineServicesEnabled()) {
     startOfflineCloudSync();
-    startDeviceProjectSync();
   }
 
   // Where images go for a document that has no project yet, so the bytes never

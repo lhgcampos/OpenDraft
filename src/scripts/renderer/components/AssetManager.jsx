@@ -8,7 +8,6 @@ import AssetViewer from './AssetViewer.jsx';
 import { api } from '../services/api.js';
 import { showToast } from './Toast.jsx';
 import Select from './Select.jsx';
-import { SyncItemPill } from './SyncIssues.jsx';
 
 
 const AssetManager = ({ projectId, embedded = false, canUpload = true, canDelete = true }) => {
@@ -220,8 +219,6 @@ const AssetManager = ({ projectId, embedded = false, canUpload = true, canDelete
                     title={t('assets.clickToPreview')}
                   >
                     {asset.original_name}
-                    {' '}
-                    <SyncItemPill projectId={projectId} items={[`upload:${asset.id}`, `download:${asset.id}`]} />
                   </td>
                   <td className="asset-cell-size">{formatSize(asset.size_bytes)}</td>
                   <td className="asset-cell-tags">

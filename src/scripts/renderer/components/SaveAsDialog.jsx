@@ -4,7 +4,6 @@ import { ModalOverlay } from './ModalOverlay.jsx';
 import { FaCloud, FaDesktop, FaPlus } from 'react-icons/fa';
 import { Trans, useTranslation } from 'react-i18next';
 import { api } from '../services/api.js';
-import { activeCloudCounterparts } from '../services/deviceProjectSync.js';
 import { cloudApi } from '../services/cloudApi.js';
 import { isWeb } from '../services/platform.js';
 
@@ -105,12 +104,7 @@ const SaveAsDialog = ({
           return;
         }
         const client = destination === 'cloud' ? cloudApi : api;
-        let list = await client.listProjects();
-        if (destination === 'cloud') {
-          // Saving into the cloud copy of a synced device project would bypass the device copy.
-          const counterparts = await activeCloudCounterparts().catch(() => new Set());
-          list = list.filter(project => !counterparts.has(project.id));
-        }
+        const list = await client.listProjects();
         if (cancelled) return;
         setProjects(list);
 

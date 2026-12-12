@@ -80,11 +80,6 @@ const ProjectStorageDialog = ({ project, onClose, onProjectChanged, onScriptsCha
   };
 
   const saveToFolder = () => run('save', async () => {
-    const { deviceSyncEnabled } = await import('../services/deviceProjectSync.js');
-    if (await deviceSyncEnabled(project.id)) {
-      showToast(t('sync.linked'), 'error');
-      return;
-    }
     const lf = await import('../services/linkedFiles.js');
     const picked = await lf.pickFolder(
       t('storage.pickFolderFor', { name: project.name }),

@@ -31,11 +31,6 @@ import { cloudApi } from '../services/cloudApi.js';
 import { offlineCloud } from '../services/offlineCloud.js';
 import { projectApi } from '../services/projectApi.js';
 import { forgetLastSessionFor } from '../services/lastSession.js';
-import { supportsDeviceSync } from '../services/deviceProjectSync.js';
-import { DeviceProjectSyncControl } from './DeviceProjectSyncControl.jsx';
-import { SyncItemPill } from './SyncIssues.jsx';
-import { useProjectSyncItems } from '../hooks/useSyncIssues.js';
-import { needsDecision } from '../services/syncAttempts.js';
 import { useGoBackTo } from '../hooks/useGoBack.js';
 
 import { projectImportExtensions } from '../utils/importScreenplay.js';
@@ -176,7 +171,6 @@ const ITEM_COLORS = [
 
 const SortableScriptRow = ({
   script,
-  projectId,
   source,
   sortKey,
   onNavigate,
@@ -302,7 +296,6 @@ const SortableScriptRow = ({
             {source === 'cloud' ? <FaCloud /> : <FaDesktop />}
             {source === 'cloud' ? t('list.cloudBadge') : t('list.localBadge')}
           </span>
-          <SyncItemPill projectId={projectId} items={[`script:${script.id}`, `title:${script.id}`]} />
           {filePath && (
             <>
               <span className="project-card-dot">&middot;</span>
@@ -409,7 +402,6 @@ const ScriptCard = ({
   readOnly = false,
 }) => {
   const { t } = useTranslation(['projects', 'common']);
-  const { projectId: routeProject } = useParams();
   const {
     attributes,
     listeners,
@@ -528,7 +520,6 @@ const ScriptCard = ({
         {script.preview || t('view.emptyScreenplay')}
       </div>
       <div className="script-card-meta">
-        {routeProject && <SyncItemPill projectId={routeProject} items={[`script:${script.id}`, `title:${script.id}`]} />}
         {script.page_count > 0 && <span>{t('view.pagesShort', { count: script.page_count })}</span>}
         <span>{formatDate(script.updated_at)}</span>
         {filePath ? (
@@ -586,9 +577,6 @@ const ProjectView = () => {
   // Project's storage source — drives both the routing dispatchers (already
   // handled by projectApi) and the visual badges on individual scripts.
   const isCloud = useProjectStore((s) => projectId ? Boolean(s.cloudProjects[projectId]) : false);
-  // Assets waiting for the writer's decision, counted on the Assets tab.
-  const assetDecisions = useProjectSyncItems(projectId)
-    .filter((record) => (record.kind === 'upload' || record.kind === 'download') && needsDecision(record)).length;
   // The web app keeps every project on the server, so it is Cloud there even
   // before this browser has a marker for it (opened by link, or restored by
   // support after being deleted). Display only: routing still follows isCloud.
@@ -673,8 +661,6 @@ const ProjectView = () => {
       return null;
     }
   }, [projectId]);
-
-  const refreshSyncedScripts = useCallback(() => { void fetchScripts(); }, [fetchScripts]);
 
   const fetchFileLinks = useCallback(async () => {
     if (!projectId || !canLinkFiles) { setFileLinks({}); return; }
@@ -1401,9 +1387,8 @@ const ProjectView = () => {
             onClick={() => setActiveTab(tab)}
           >
             {t(`view.tab.${tab}`)}
-            {tab === 'assets' && assetDecisions > 0 && <span className="sync-issues-badge">{assetDecisions}</span>}
             {tab === 'submissions' && followUpsDue > 0 && (
-              <span className="sync-issues-badge" title={t('tracker.followUp.tabDue', { count: followUpsDue })} aria-label={t('tracker.followUp.tabDue', { count: followUpsDue })}>
+              <span className="project-follow-up-badge" title={t('tracker.followUp.tabDue', { count: followUpsDue })} aria-label={t('tracker.followUp.tabDue', { count: followUpsDue })}>
                 {followUpsDue}
               </span>
             )}
@@ -1415,9 +1400,6 @@ const ProjectView = () => {
       <div className="project-view-body">
         {activeTab === 'scripts' && (
           <div className="project-scripts-tab">
-            {!isCloud && project && supportsDeviceSync() && (
-              <DeviceProjectSyncControl key={project.id} projectId={project.id} onSync={refreshSyncedScripts} />
-            )}
             <div className="project-scripts-actions">
               {sharedProject ? (
                 canCreateScripts && (
@@ -1564,7 +1546,6 @@ const ProjectView = () => {
                           <SortableScriptRow
                             key={script.id}
                             script={script}
-                            projectId={projectId}
                             source={projectSource}
                             sortKey={scriptSortKey}
                             onNavigate={navigateToScript}
@@ -1598,7 +1579,6 @@ const ProjectView = () => {
                           <SortableScriptRow
                             key={script.id}
                             script={script}
-                            projectId={projectId}
                             source={projectSource}
                             sortKey={scriptSortKey}
                             onNavigate={navigateToScript}

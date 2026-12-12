@@ -90,7 +90,10 @@ test('opens a real window offline and isolates native IPC from web content', asy
     noIpc: typeof window.ipcRenderer === 'undefined',
     named: typeof window.openDraft.getAppVersion === 'function',
     noGenericBridge: ['send', 'on', 'invoke', 'listen'].every(name => !(name in window.openDraft)),
-  }))).toEqual({ platform: process.platform, noNode: true, noIpc: true, named: true, noGenericBridge: true });
+    noDeviceSync: Object.keys(window.openDraft).every(name => !name.startsWith('librarySync')),
+  }))).toEqual({
+    platform: process.platform, noNode: true, noIpc: true, named: true, noGenericBridge: true, noDeviceSync: true,
+  });
   const privateFile = path.join(desktop.directory, 'not-approved.txt');
   await fs.writeFile(privateFile, 'This file is outside the editor and was never approved.');
   const blocked = await page.evaluate(async ({ filename, fileUrl }) => {

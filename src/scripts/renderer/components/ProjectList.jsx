@@ -24,7 +24,6 @@ import { api, ApiError } from '../services/api.js';
 import { cloudApi } from '../services/cloudApi.js';
 import { offlineCloud } from '../services/offlineCloud.js';
 import { forgetLastSessionFor } from '../services/lastSession.js';
-import { activeCloudCounterparts } from '../services/deviceProjectSync.js';
 import { isWeb, isDesktopApp } from '../services/platform.js';
 import { getApiBase } from '../config.js';
 import { useProjectStore } from '../stores/projectStore.js';
@@ -39,7 +38,6 @@ import {
 } from '../utils/linkedFileFormat.js';
 import Select from './Select.jsx';
 import ProjectScreen from './ProjectScreen.jsx';
-import { forgetDeviceSyncStatus } from '../services/deviceProjectSync.js';
 
 /** The folder a project is kept in on disk (issue #135), or null. */
 function folderOf(project) {
@@ -342,15 +340,13 @@ const ProjectList = () => {
         return;
       }
       const client = source === 'cloud' ? offlineCloud : api;
-      let projectList = await client.listProjects();
+      const projectList = await client.listProjects();
       // Keep the cloud-project marker set in sync with what the server
       // currently returns. ProjectView reads this to dispatch reads/writes
       // to cloudApi.
       if (source === 'cloud') {
         if (useSettingsStore.getState().collabAuth.user?.id !== cloudUserId) return;
         syncCloudProjects(projectList.map((p) => p.id));
-        const counterparts = await activeCloudCounterparts().catch(() => new Set());
-        projectList = projectList.filter(p => !counterparts.has(p.id));
       }
       const withCounts = await Promise.all(
         projectList.map(async (p) => {
@@ -537,7 +533,6 @@ const ProjectList = () => {
       if (source === 'cloud') unmarkCloudProject(pendingDeleteId);
       // Or the start screen keeps trying to reopen a script that went with it.
       forgetLastSessionFor(pendingDeleteId);
-      forgetDeviceSyncStatus(pendingDeleteId);
       showToast(t('list.deleted'), 'success');
       await fetchProjects();
     } catch (err) {

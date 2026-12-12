@@ -23,7 +23,6 @@ import { useTranslation } from 'react-i18next';
 import { compareText, formatDate } from '../i18n/format.js';
 import { FaChevronRight, FaCloud, FaDesktop, FaSearch, FaThLarge } from 'react-icons/fa';
 import { api } from '../services/api.js';
-import { activeCloudCounterparts } from '../services/deviceProjectSync.js';
 import { cloudApi } from '../services/cloudApi.js';
 import { isWeb } from '../services/platform.js';
 import { useSettingsStore } from '../stores/settingsStore.js';
@@ -103,13 +102,7 @@ const OpenFile = ({ onOpen, onClose, onManageProjects, onManageProject }) => {
     (async () => {
       try {
         const client = source === 'cloud' ? cloudApi : api;
-        let projects = await client.listProjects();
-        if (source === 'cloud') {
-          // The cloud copy of a synced device project is edited through the
-          // device project, which keeps the two in step.
-          const counterparts = await activeCloudCounterparts().catch(() => new Set());
-          projects = projects.filter(project => !counterparts.has(project.id));
-        }
+        const projects = await client.listProjects();
         const all = await Promise.all(
           projects.map(async (project) => {
             try {

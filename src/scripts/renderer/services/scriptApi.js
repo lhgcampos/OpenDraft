@@ -13,7 +13,6 @@ import { useProjectStore } from '../stores/projectStore.js';
 import { api } from './api.js';
 import { cloudApi } from './cloudApi.js';
 import { offlineCloud } from './offlineCloud.js';
-import { refreshDeviceScript, wakeDeviceProjectSync } from './deviceProjectSync.js';
 import { forgetLastSessionFor } from './lastSession.js';
 
 
@@ -25,7 +24,6 @@ function pickFor(projectId, scriptId) {
 export const scriptApi = {
   getScript: async (projectId, scriptId) => {
     if (pickFor(projectId, scriptId) === cloudApi) return offlineCloud.getScript(projectId, scriptId);
-    await refreshDeviceScript(projectId, scriptId).catch(error => console.warn('[cloud] local script refresh:', error));
     return api.getScript(projectId, scriptId);
   },
 
@@ -42,9 +40,7 @@ export const scriptApi = {
       && data.title === undefined && data.color === undefined && data.pinned === undefined && data.sort_order === undefined) {
       return offlineCloud.saveScript(projectId, scriptId, data.content);
     }
-    const result = await client.saveScript(projectId, scriptId, data);
-    if (client === api && data.content !== undefined) wakeDeviceProjectSync(projectId);
-    return result;
+    return client.saveScript(projectId, scriptId, data);
   },
 
   deleteScript: async (

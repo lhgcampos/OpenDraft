@@ -52,7 +52,6 @@ function readSqlite(filename) {
       versions: table('version_commits'), checkpoints: table('version_scripts'), oldVersions: table('versions'),
       assets: table('assets'), templates: table('formatting_templates'), locations: table('project_locations'),
       links: table('script_files'), ignores: table('project_folder_ignores'),
-      bindings: table('device_project_sync'), bases: table('device_script_sync'), attempts: table('device_sync_attempts'),
     };
   } finally {
     database.close();
@@ -81,15 +80,6 @@ async function importSqliteLibrary(filename, store, templatesPath) {
   for (const row of rows.locations) state(row.project_id).locations = parse(row.data, []);
   for (const row of rows.links) state(row.project_id).links.push(linkRecord(row));
   for (const row of rows.ignores) state(row.project_id).folderIgnores.push(row.name);
-  for (const row of rows.bindings) state(row.project_id).sync.binding = row;
-  for (const row of rows.bases) {
-    const { project_id: id, base_content, ...base } = row;
-    state(id).sync.scripts.push({ ...base, base_content: parse(base_content, null) });
-  }
-  for (const row of rows.attempts) {
-    const { project_id: id, ...attempt } = row;
-    state(id).sync.attempts.push(attempt);
-  }
   for (const [id, value] of projects) await store.write(id, value);
   await writeJSON(templatesPath, rows.templates.map(templateRecord));
 

@@ -56,8 +56,7 @@ async function request(path, options, scope) {
   if (scope && !scope.isCurrent()) throw new CloudUnreachable('Cloud account or server changed');
   // Background uploads own their status and must not open a global login
   // prompt while the writer is editing a local script.
-  if (!res.ok && (path.endsWith('/offline-content') || path.includes('/device-sync/') || path.includes('/device-scripts/')
-    || path.includes('/projects/sync-'))) {
+  if (!res.ok && path.endsWith('/offline-content')) {
     throw new ApiError(res.status, await res.json().catch(() => null), `Cloud API: ${res.status}`);
   }
   if (!res.ok) {
@@ -80,17 +79,6 @@ export const cloudApi = {
   createProject: (name) =>
     request('/projects/', { method: 'POST', body: JSON.stringify({ name }) }),
 
-  ensureDeviceProject: (bindingId, name, scope) =>
-    request(`/projects/device-sync/${bindingId}`, {
-      method: 'PUT', body: JSON.stringify({ name }),
-    }, scope),
-
-  ensureDeviceScript: (projectId, scriptId,
-    data, scope) =>
-    request(`/projects/${projectId}/device-scripts/${scriptId}`, {
-      method: 'PUT', body: JSON.stringify(data),
-    }, scope),
-
   getProject: (id, scope) => request(`/projects/${id}`, undefined, scope),
 
   /** Join the live session a shared script is edited in. */
@@ -105,52 +93,9 @@ export const cloudApi = {
     scope,
   ) => request(`/projects/${id}`, { method: 'PUT', body: JSON.stringify(data) }, scope),
 
-  /** The whole location list and its revision (device project sync). */
-  readLocationList: (projectId, scope) =>
-    request(`/projects/${projectId}/location-list`, undefined, scope),
-
-  /** Replace the location list if it is still at `revision`; 412 when it moved on. */
-  replaceLocationList: (projectId, locations, revision, scope) =>
-    request(`/projects/${projectId}/location-list`, {
-      method: 'PUT', body: JSON.stringify({ locations, expected_revision: revision }),
-    }, scope),
-
   listAssets: (projectId, scope) =>
     request(
       `/projects/${projectId}/assets/`, undefined, scope).then(r => r.assets ?? []),
-
-  /** An asset's bytes, for bringing a picture onto the device. */
-  downloadAsset: async (projectId, assetId, scope) => {
-    let res;
-    try {
-      res = await authedFetch(`${scope.base}/projects/${projectId}/assets/${assetId}`, {
-        // octet-stream also gives the desktop and mobile apps the longer
-        // budget a picture needs (platformFetch).
-        headers: { 'X-Device-Id': getDeviceId(), Accept: 'application/octet-stream, */*' },
-      }, scope.isCurrent);
-    } catch (err) {
-      throw new CloudUnreachable(t('messages:cloud.cannotReach', { detail: err instanceof Error ? err.message : String(err) }));
-    }
-    if (!res.ok) throw new ApiError(res.status, null, `Cloud asset: ${res.status}`);
-    return new Uint8Array(await readBody(() => res.arrayBuffer()));
-  },
-
-  /** Store a device asset in the cloud under the same id (idempotent). */
-  putDeviceAsset: async (projectId, assetId, bytes, name, mime,
-    scope) => {
-    const form = new FormData();
-    form.append('file', new Blob([bytes ], { type: mime || 'application/octet-stream' }), name || assetId);
-    let res;
-    try {
-      res = await authedFetch(`${scope.base}/projects/${projectId}/device-assets/${encodeURIComponent(assetId)}`, {
-        method: 'PUT', body: form, headers: { 'X-Device-Id': getDeviceId() },
-      }, scope.isCurrent);
-    } catch (err) {
-      throw new CloudUnreachable(t('messages:cloud.cannotReach', { detail: err instanceof Error ? err.message : String(err) }));
-    }
-    if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => null), `Cloud asset: ${res.status}`);
-    return readBody(() => res.json() );
-  },
 
   /** Whether a batch of new files fits the account's limits, before any is
    *  written. Over a limit it rejects with the usual 402 (quota dialog shown). */
