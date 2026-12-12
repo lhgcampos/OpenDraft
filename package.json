@@ -17,10 +17,8 @@
     "start": "electron .",
     "test": "npm run test --prefix frontend && node --test electron/*.test.cjs",
     "test:desktop": "playwright test -c electron/playwright.config.cjs",
-    "pack:mac": "electron-builder --mac zip --arm64 --publish never",
-    "pack:win": "electron-builder --win nsis --x64 --publish never",
-    "build:mac": "npm run build:renderer && npm run pack:mac",
-    "build:win": "npm run build:renderer && npm run pack:win"
+    "build:mac": "node electron/package-desktop.cjs mac",
+    "build:win": "node electron/package-desktop.cjs win"
   },
   "dependencies": {
     "fontkit": "2.0.4"

@@ -13,6 +13,7 @@ import { DEFAULT_REVISION_COLOR, DEFAULT_REVISION_SETTINGS, nextRevisionColor, t
 import { spellChecker, PROJECT_DICT_TARGET } from '../editor/spellchecker';
 import { findLanguage, urlsFor } from '../editor/languageCatalog';
 import { isPhoneDevice } from '../utils/phoneDevice';
+import { DOCK_LAYOUT_MAX_COMPACT } from '../hooks/useWorkspaceDocks';
 import { currentPostureKey, currentZoomLayout, postureChoices, migratePosturePreferences, savePostureChoice, type PosturePreferences } from '../utils/posturePreferences';
 import {
   NOTE_NUMBER_FORMATS,
@@ -1433,7 +1434,10 @@ export const useEditorStore = create<EditorState>()(skipUnchanged((set, get) => 
     saveViewState({ navigatorHeadingFont: font });
     set({ navigatorHeadingFont: font });
   },
-  navigatorOpen: _vs.navigatorOpen ?? (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0 ? false : true),
+  navigatorOpen: _vs.navigatorOpen ?? (
+    !(typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0) &&
+    !(typeof window !== 'undefined' && window.matchMedia?.(DOCK_LAYOUT_MAX_COMPACT).matches)
+  ),
   toggleNavigator: () => set((s) => {
     const v = !s.navigatorOpen;
     saveViewState({ navigatorOpen: v });

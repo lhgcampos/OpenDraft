@@ -21,6 +21,14 @@ const test = base.extend({
       windows.add(desktop);
       const page = await desktop.firstWindow();
       await expect(page.getByText('File', { exact: true }).first()).toBeVisible();
+      // CI displays can be too small to make the workspace docks available.
+      // Keep a real window on screen while testing the wide desktop features.
+      await desktop.evaluate(({ BrowserWindow }) => {
+        const win = BrowserWindow.getAllWindows()[0];
+        const [width] = win.getContentSize();
+        if (width <= 1100) win.webContents.setZoomFactor(width / 1280);
+      });
+      await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeGreaterThan(1100);
       return { app: desktop, page };
     }
     async function stop(app) {
@@ -34,7 +42,7 @@ const test = base.extend({
       await use({ directory, launch, stop });
     } finally {
       await Promise.all([...windows].map(stop));
-      await fs.rm(directory, { recursive: true, force: true });
+      await fs.rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     }
   },
 });

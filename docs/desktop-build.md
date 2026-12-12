@@ -19,7 +19,7 @@ npm start
 
 Para instalar no macOS, extraia o ZIP e mova `OpenDraft.app` para Aplicativos. Os pacotes deste branch usam assinatura ad hoc no macOS. A distribuição pública com notarização requer um certificado Developer ID e credenciais Apple. O [workflow Electron Desktop](../.github/workflows/electron.yml) testa o aplicativo e gera artefatos por plataforma no GitHub Actions, sem criar releases.
 
-A versão do desktop e do frontend vem de [package.json](../package.json). Os comandos `pack:mac` e `pack:win` empacotam o último build que estiver em `frontend/dist`. Use os comandos `build:*` para construir e empacotar a mesma revisão em uma etapa.
+A versão do desktop e do frontend vem de [package.json](../package.json). Os comandos `build:mac` e `build:win` compilam e empacotam o frontend em uma pasta temporária local e copiam o arquivo final para `dist/`. Isso também evita que o File Provider do macOS adicione metadados aos binários durante a assinatura. [Referência da Apple sobre assinatura e atributos de arquivo](https://developer.apple.com/library/archive/qa/qa1940/_index.html).
 
 ## Dados locais
 
@@ -53,7 +53,8 @@ A matriz de pacotes cobre Apple Silicon e Windows x64. Os builds legados Tauri p
 npm test
 npm run build:renderer
 npm run test:desktop
-OPENDRAFT_TEST_APP=dist/mac-arm64/OpenDraft.app/Contents/MacOS/OpenDraft npm run test:desktop
+ditto -x -k dist/OpenDraft-2.18.0-mac-arm64.zip /tmp/opendraft-validacao
+OPENDRAFT_TEST_APP=/tmp/opendraft-validacao/OpenDraft.app/Contents/MacOS/OpenDraft npm run test:desktop
 ```
 
 Os testes desktop usam janelas reais, perfis temporários e arquivos sintéticos. Quando precisam abrir ou salvar, fornecem uma seleção determinística no diálogo do SO e exercitam o IPC real. As janelas de teste pedem para abrir em segundo plano. O comportamento do aplicativo e o resultado dos testes da migração estão registrados em [Validação do Electron](electron-validation.md).

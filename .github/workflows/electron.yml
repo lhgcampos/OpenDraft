@@ -16,13 +16,11 @@ jobs:
       matrix:
         include:
           - os: macos-15
-            app: dist/mac-arm64/OpenDraft.app/Contents/MacOS/OpenDraft
             artifact: dist/OpenDraft-*-mac-arm64.zip
-            pack: npm run pack:mac
+            pack: npm run build:mac
           - os: windows-latest
-            app: dist/win-unpacked/OpenDraft.exe
             artifact: dist/OpenDraft-*-win-x64.exe
-            pack: npm run pack:win
+            pack: npm run build:win
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -40,10 +38,13 @@ jobs:
       - run: node --test electron/*.test.cjs
       - run: npm run test:desktop
       - run: ${{ matrix.pack }}
-      - run: npm run test:desktop
+      - name: Exercise the application extracted from the macOS ZIP
         if: runner.os == 'macOS'
-        env:
-          OPENDRAFT_TEST_APP: ${{ matrix.app }}
+        run: |
+          archive=$(find dist -maxdepth 1 -name 'OpenDraft-*-mac-arm64.zip' -print -quit)
+          bundle="$RUNNER_TEMP/opendraft-package"
+          ditto -x -k "$archive" "$bundle"
+          OPENDRAFT_TEST_APP="$bundle/OpenDraft.app/Contents/MacOS/OpenDraft" npm run test:desktop
       - name: Install the Windows build and exercise the installed application
         if: runner.os == 'Windows'
         shell: pwsh

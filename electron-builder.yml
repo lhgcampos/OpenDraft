@@ -4,12 +4,13 @@ artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 directories:
   output: dist
 files:
+  - package.json
   - electron/*.cjs
   - '!electron/*.test.cjs'
+  - '!electron/package-desktop.cjs'
   - '!electron/playwright.config.cjs'
   - electron/menu-labels.json
   - electron/icons/icon.png
-  - frontend/dist/**
   - LICENSE
 asar: true
 mac:

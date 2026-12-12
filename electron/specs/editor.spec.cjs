@@ -269,6 +269,7 @@ test('opens a full teleplay and uses the navigator, character profiles and Beat 
   console.log(`Teleplay: ${await page.locator('.page-sep').count()} pages in ${Date.now() - began} ms`);
 
   const nav = page.locator('.scene-navigator');
+  if (!await nav.isVisible()) await menu(page, 'View', 'Panels', 'Navigator');
   await nav.getByText(sceneHeading(37), { exact: true }).click();
   await expect(editor.locator('[data-type="scene-heading"]').nth(36)).toBeInViewport();
 
@@ -288,4 +289,22 @@ test('opens a full teleplay and uses the navigator, character profiles and Beat 
   await page.getByText('Panels', { exact: true }).hover();
   await page.getByRole('menuitemcheckbox', { name: 'Beat Board', exact: true }).click();
   await expect(page.locator('.beat-board .beat-board-title')).toHaveText('Beat Board');
+});
+
+test('leaves the menu and page usable when starting in a narrow desktop window', async ({ desktop }) => {
+  const { app, page } = await desktop.launch();
+  await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    win.webContents.setZoomFactor(1);
+    win.setSize(960, 650);
+  });
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThanOrEqual(1100);
+  await page.reload();
+  await handleWelcome(page);
+  const editor = writingSurface(page);
+  await editor.click();
+  await page.keyboard.insertText('A narrow window still has room to write.');
+  await expect(editor).toContainText('A narrow window still has room to write.');
+  await page.getByText('File', { exact: true }).first().click();
+  await expect(page.getByRole('menuitem', { name: /New Script/ })).toBeVisible();
 });
