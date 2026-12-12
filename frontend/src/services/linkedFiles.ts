@@ -31,7 +31,7 @@ import { saveDocumentInPlace } from '../utils/fileOps';
  */
 import { api } from './api';
 import type { ProjectInfo, ScriptMeta } from './api';
-import { isDesktopTauri } from './platform';
+import { isDesktopApp } from './platform';
 import { useEditorStore } from '../stores/editorStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useLinkedFileStore, type LinkedFileState } from '../stores/linkedFileStore';
@@ -48,7 +48,7 @@ import { withTimeout as withTimeoutAfter, FILE_TIMEOUT_MS, timedOutMessage } fro
 
 /** Whether scripts can be linked to files here. */
 export function linkingSupported(): boolean {
-  return isDesktopTauri();
+  return isDesktopApp();
 }
 
 /** A slow or disconnected network share must not leave a save waiting forever. */
@@ -57,7 +57,7 @@ function withTimeout<T>(p: Promise<T>, label: string): Promise<T> {
 }
 
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  const core = await import('@tauri-apps/api/core');
+  const core = await import('../desktop/bridge');
   return core.invoke<T>(cmd, args);
 }
 
@@ -1138,7 +1138,7 @@ export async function setProjectFileFormat(projectId: string, format: LinkedFile
 
 /** Ask for a folder. Null when the writer cancelled. */
 export async function pickFolder(title: string, defaultPath?: string): Promise<string | null> {
-  const { open } = await import('@tauri-apps/plugin-dialog');
+  const { open } = await import('../desktop/dialogs');
   const picked = await open({ directory: true, multiple: false, title, defaultPath });
   return typeof picked === 'string' ? picked : null;
 }

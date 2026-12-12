@@ -1,5 +1,5 @@
-import { version as buildVersion } from '../../../src-tauri/tauri.conf.json';
-import { isTauri } from './platform';
+import { version as buildVersion } from '../../../package.json';
+import { isNativeApp } from './platform';
 
 let installedVersion: string | null = null;
 let pending: Promise<string> | null = null;
@@ -11,10 +11,10 @@ export function getAppVersion(): string {
 
 /** Respect native packaging overrides; browsers use the version bundled by Vite. */
 export async function readAppVersion(): Promise<string> {
-  if (!isTauri()) return buildVersion;
+  if (!isNativeApp()) return buildVersion;
   if (installedVersion) return installedVersion;
   if (!pending) {
-    pending = import('@tauri-apps/api/app')
+    pending = import('../desktop/app')
       .then(({ getVersion }) => getVersion())
       .then((version) => {
         if (typeof version === 'string' && version.trim()) installedVersion = version.trim();

@@ -18,7 +18,7 @@ describe('lastSession', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
-    delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+    delete (window as unknown as { openDraftDesktop?: unknown }).openDraftDesktop;
   });
 
   it('round-trips the open script', () => {
@@ -103,8 +103,8 @@ describe('lastSession', () => {
   // and a window coming back should find what it had open, not its sibling's.
   it('keeps a separate record per window', async () => {
     const withLabel = async (label: string) => {
-      (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {
-        metadata: { currentWindow: { label } },
+      (window as unknown as { openDraftDesktop?: unknown }).openDraftDesktop = {
+        label,
       };
       vi.resetModules();
       return import('./lastSession');

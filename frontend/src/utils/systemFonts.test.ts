@@ -6,10 +6,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { systemFontForText } from './systemFonts';
 
 let desktop = true;
-vi.mock('../services/platform', () => ({ isDesktopTauri: () => desktop }));
+vi.mock('../services/platform', () => ({ isDesktopApp: () => desktop }));
 
 const invoke = vi.fn();
-vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
+vi.mock('../desktop/bridge', async (importOriginal) => ({ ...(await importOriginal<typeof import('../desktop/bridge')>()), invoke: (...a: unknown[]) => invoke(...a) }));
 
 beforeEach(() => {
   desktop = true;

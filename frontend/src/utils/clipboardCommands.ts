@@ -21,7 +21,7 @@
  */
 import type { Editor } from '@tiptap/react';
 import { DOMSerializer } from '@tiptap/pm/model';
-import { getOS, isTauri } from '../services/platform';
+import { getOS, isNativeApp } from '../services/platform';
 import { t } from '../i18n';
 
 export interface ClipboardResult {
@@ -51,9 +51,9 @@ export interface ClipboardResult {
  * Plain text only — see readNativeHtml for the flavour that keeps formatting.
  */
 export async function readNativeText(): Promise<string | null> {
-  if (!isTauri()) return null;
+  if (!isNativeApp()) return null;
   try {
-    const { invoke } = await import('@tauri-apps/api/core');
+    const { invoke } = await import('../desktop/bridge');
     const text = await invoke<string | null>('plugin:clipboard-manager|read_text');
     return typeof text === 'string' && text ? text : null;
   } catch (err) {
@@ -75,9 +75,9 @@ export async function readNativeText(): Promise<string | null> {
  * carry no HTML at all, and every platform but Android returns null outright.
  */
 async function readNativeHtml(): Promise<string | null> {
-  if (!isTauri()) return null;
+  if (!isNativeApp()) return null;
   try {
-    const { invoke } = await import('@tauri-apps/api/core');
+    const { invoke } = await import('../desktop/bridge');
     const html = await invoke<string | null>('read_clipboard_html');
     return typeof html === 'string' && html ? html : null;
   } catch (err) {

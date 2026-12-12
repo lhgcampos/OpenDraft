@@ -1,3 +1,5 @@
+import { desktopBridge } from '../desktop/bridge';
+
 /**
  * Stable per-installation device identifier sent on every auth request.
  *
@@ -34,8 +36,7 @@ function detectPlatform(): string {
     // gives it away (as in platform.ts). Without this an iPad listed itself as
     // a Mac under Active devices.
     const iPad = /Macintosh/i.test(ua) && (navigator.maxTouchPoints ?? 0) > 1;
-    const isTauri = typeof (window as any).__TAURI__ !== 'undefined' || typeof (window as any).__TAURI_INTERNALS__ !== 'undefined';
-    if (isTauri) {
+    if (desktopBridge()) {
       if (/Android/i.test(ua)) return 'Android (OpenDraft)';
       if (/iPhone|iPad|iPod/i.test(ua) || iPad) return 'iOS (OpenDraft)';
       if (/Macintosh|Mac OS X/i.test(ua)) return 'macOS (OpenDraft)';

@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { version } from '../../../src-tauri/tauri.conf.json';
+import { version } from '../../../package.json';
 
 const native = vi.hoisted(() => ({ enabled: false, getVersion: vi.fn() }));
-vi.mock('./platform', () => ({ isTauri: () => native.enabled }));
-vi.mock('@tauri-apps/api/app', () => ({ getVersion: native.getVersion }));
+vi.mock('./platform', () => ({ isNativeApp: () => native.enabled }));
+vi.mock('../desktop/app', () => ({ getVersion: native.getVersion }));
 
 beforeEach(() => {
   vi.resetModules();

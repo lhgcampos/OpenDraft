@@ -1,109 +1,59 @@
-# OpenDraft Desktop Build Guide
+# OpenDraft Desktop em Electron
 
-## Architecture
+## Executar e compilar
 
-The desktop app uses **Tauri 2** to wrap the web application in a native window.
-The FastAPI backend is compiled into a standalone binary using **PyInstaller** and
-bundled as a Tauri "sidecar" process.
+A partir da raiz do repositório, com Node.js 24.10 ou posterior:
 
-```
-Tauri Native Window
-├── Frontend (served from Tauri's built-in asset protocol)
-├── Backend Sidecar (PyInstaller binary on localhost:18321)
-└── On exit → sidecar is killed automatically
+```sh
+npm ci
+npm run bootstrap
+npm start
 ```
 
-User data is stored in the platform-specific app data directory:
-- macOS: `~/Library/Application Support/com.opendraft.app/`
-- Windows: `%APPDATA%/com.opendraft.app/`
-- Linux: `~/.local/share/com.opendraft.app/`
+`npm start` compila o frontend com as opções do desktop e abre a janela nativa. O desenvolvimento usa Node.js e npm. O aplicativo distribuído já inclui o runtime e abre diretamente pelo sistema operacional.
 
-## Prerequisites
+| Plataforma | Comando | Saída |
+| --- | --- | --- |
+| macOS Apple Silicon | `npm run build:mac` | `dist/OpenDraft-2.18.0-mac-arm64.zip` |
+| Windows x64 | `npm run build:win` | Instalador NSIS em `dist/` |
 
-- **Node.js** >= 18
-- **Rust** (install via https://rustup.rs)
-- **Python 3.12** with venv
-- **PyInstaller** (installed automatically by the build script)
+Para instalar no macOS, extraia o ZIP e mova `OpenDraft.app` para Aplicativos. Os pacotes deste branch usam assinatura ad hoc no macOS. A distribuição pública com notarização requer um certificado Developer ID e credenciais Apple. O [workflow Electron Desktop](../.github/workflows/electron.yml) testa o aplicativo e gera artefatos por plataforma no GitHub Actions, sem criar releases.
 
-### macOS additional requirements:
-- Xcode Command Line Tools: `xcode-select --install`
+A versão do desktop e do frontend vem de [package.json](../package.json). Os comandos `pack:mac` e `pack:win` empacotam o último build que estiver em `frontend/dist`. Use os comandos `build:*` para construir e empacotar a mesma revisão em uma etapa.
 
-### Windows additional requirements:
-- WebView2 (usually pre-installed on Windows 10+)
-- Visual Studio Build Tools with C++ workload
+## Dados locais
 
-### Linux additional requirements:
-- `sudo apt install libwebkit2gtk-4.1-dev build-essential libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev`
+Na primeira abertura, a migração copia a biblioteca SQLite do Tauri, inclusive transações já confirmadas no WAL, e replica as pastas de imagens, recuperação de arquivos e armazenamento alternativo. O destino é a subpasta `library` no perfil do Electron. O SQLite usa o mesmo esquema dos roteiros, projetos, versões e anexos. As migrações de esquema, os check-ins e a restauração de versões usam transações. A origem permanece disponível no perfil anterior.
 
-## Quick Build
+| Sistema | Perfil Electron | Origem do SQLite anterior |
+| --- | --- | --- |
+| macOS | `~/Library/Application Support/OpenDraft/` | `~/Library/Application Support/com.proteus.opendraft/opendraft.db` |
+| Windows | `%APPDATA%\OpenDraft\` | `%APPDATA%\com.proteus.opendraft\opendraft.db` |
+| Linux | `${XDG_CONFIG_HOME:-~/.config}/OpenDraft/` | `${XDG_CONFIG_HOME:-~/.config}/com.proteus.opendraft/opendraft.db` |
 
-```bash
-./build-desktop.sh
+Preferências e rascunhos que existiam somente no armazenamento do WebView do Tauri precisam ser recriados ou recuperados no aplicativo anterior. Em um projeto já vinculado a arquivos externos, selecione de novo o arquivo ou a pasta no Electron para conceder acesso. Para copiar dados entre instalações, exporte roteiros em `.odraft` ou use Arquivo → Backups. Os originais preservados ao sobrescrever arquivos ficam em Arquivo → Recuperar arquivo original.
+
+## Funcionalidades e escopo
+
+| Área | Recursos desta migração |
+| --- | --- |
+| Escrita | TipTap, formatação e modelos, roteiros e tratamentos, formatos TV, rádio e audiovisual, paginação, atalhos, temas, idiomas, corretor local e manual integrado |
+| Navegação e planejamento | Navegador, cartões, Beat Board, personagens e locais, painel de marcações, notas, imagens, pesquisa, múltiplas janelas e painéis destacáveis |
+| Produção | Numeração e bloqueio de cenas, numeração de elementos, bloqueio de páginas, revisões, páginas selecionadas, relatórios, cronograma e pacote de submissão |
+| Arquivos | Importação e exportação FDX, Fountain, PDF, DOCX, Fade In e OpenDraft nas modalidades já oferecidas pelo editor, além de importadores Highland, WriterDuet, Celtx, OSF, texto e rotinas AV. PDF é um formato de página final. A importação reconstrói a estrutura por heurísticas, e a fidelidade depende do PDF original. |
+| Persistência | Biblioteca e projetos locais, arquivos vinculados, autosave, recuperação de rascunhos, backups e restauração, histórico e comparação de versões |
+| Rede | Contas, nuvem, sincronização, sessões colaborativas, cópias compartilhadas, consultas de IA, atualizações e complementos remotos ficam indisponíveis no desktop. A edição e os arquivos funcionam localmente. Um clique em um link externo abre o navegador do sistema. |
+| Áudio | A leitura de mesa usa as vozes locais do sistema quando disponíveis. Modelos de voz e ditado que dependem de download ou serviços externos ficam indisponíveis. O ditado nativo do Tauri e os builds de lojas móveis ficam no histórico. |
+
+A matriz de pacotes cobre Apple Silicon e Windows x64. Os builds legados Tauri para Intel, Linux e lojas móveis estão no histórico Git. O pacote desktop usa React/TipTap, os conversores locais em TypeScript e serviços Electron de arquivos, janelas, permissões e SQLite. Para incorporar o editor em outro host, consulte [Integração com o Lino](lino-integration.md).
+
+## Validar
+
+```sh
+npm test
+npm run build:renderer
+npm run test:desktop
+OPENDRAFT_TEST_APP=dist/mac-arm64/OpenDraft.app/Contents/MacOS/OpenDraft npm run test:desktop
 ```
 
-This runs all 5 steps automatically:
-1. Builds the frontend with the Tauri API base URL
-2. Copies frontend dist to `backend/static/`
-3. Builds the backend sidecar with PyInstaller
-4. Copies the sidecar binary to `src-tauri/binaries/`
-5. Builds the Tauri desktop app
-
-The final installer can be found in `src-tauri/target/release/bundle/`.
-
-## Manual Build Steps
-
-### 1. Build frontend
-
-```bash
-cd frontend
-VITE_API_BASE="http://localhost:18321/api" npm run build
-```
-
-### 2. Copy frontend to backend static dir
-
-```bash
-rm -rf backend/static
-cp -r frontend/dist backend/static
-```
-
-### 3. Build backend sidecar
-
-```bash
-cd backend
-../venv/bin/pip install pyinstaller
-../venv/bin/pyinstaller --noconfirm --clean opendraft-api.spec
-```
-
-### 4. Copy sidecar binary
-
-```bash
-TARGET_TRIPLE=$(rustc -vV | grep '^host:' | awk '{print $2}')
-cp backend/dist/opendraft-api src-tauri/binaries/opendraft-api-$TARGET_TRIPLE
-chmod +x src-tauri/binaries/opendraft-api-$TARGET_TRIPLE
-```
-
-### 5. Build Tauri app
-
-```bash
-cd frontend
-npx @tauri-apps/cli build
-```
-
-## Custom App Icon
-
-Replace the placeholder icons with your own design:
-
-```bash
-# Provide a 1024x1024 RGBA PNG, then run:
-cd frontend
-npx @tauri-apps/cli icon path/to/your-icon.png
-```
-
-This generates all required icon sizes for macOS, Windows, and Linux.
-
-## Development Notes
-
-- For day-to-day development, use the existing web workflow (`start_backend.sh` + `npm run dev`).
-- `cargo tauri dev` can launch the frontend in a native window but requires the backend to be running manually on port 8000.
-- The sidecar binary does NOT exist during development — only created by `build-desktop.sh`.
-- The frontend detects the API URL via the `VITE_API_BASE` environment variable, defaulting to `http://localhost:8000/api` for development.
+Os testes desktop usam janelas reais, perfis temporários e arquivos sintéticos. Quando precisam abrir ou salvar, fornecem uma seleção determinística no diálogo do SO e exercitam o IPC real. As janelas de teste pedem para abrir em segundo plano. O comportamento do aplicativo e o resultado dos testes da migração estão registrados em [Validação do Electron](electron-validation.md).

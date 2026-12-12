@@ -1,3 +1,4 @@
+import { onlineServicesEnabled } from '../services/onlinePolicy';
 /**
  * OpenFile — unified Open dialog replacing the separate Open-from-Project and
  * Open-from-Cloud dialogs.
@@ -190,7 +191,7 @@ const OpenFile: React.FC<OpenFileProps> = ({ onOpen, onClose, onManageProjects, 
         <div className="dialog-header">{t('common:open')}</div>
 
         <div className="open-file-controls">
-          {!WEB_ONLY_CLOUD && (
+          {onlineServicesEnabled() && !WEB_ONLY_CLOUD && (
             <div className="open-file-source-tabs" role="tablist">
               <button
                 type="button"

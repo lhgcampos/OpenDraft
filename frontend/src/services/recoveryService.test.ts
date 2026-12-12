@@ -230,15 +230,15 @@ describe('recoveryService', () => {
   // writer looking at an empty editor with their pages in a hidden window.
   describe('offering another window snapshot after a relaunch', () => {
     const withLabel = async (label: string) => {
-      (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {
-        metadata: { currentWindow: { label } },
+      (window as unknown as { openDraftDesktop?: unknown }).openDraftDesktop = {
+        label,
       };
       vi.resetModules();
       return import('./recoveryService');
     };
 
     afterEach(() => {
-      delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+      delete (window as unknown as { openDraftDesktop?: unknown }).openDraftDesktop;
     });
 
     it('offers the main window work to whichever window comes back first', async () => {
@@ -347,8 +347,8 @@ describe('recoveryService', () => {
   // corner case when iPad gained real windows (issue #63).
   describe('per-window slots', () => {
     const withLabel = async (label: string) => {
-      (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {
-        metadata: { currentWindow: { label } },
+      (window as unknown as { openDraftDesktop?: unknown }).openDraftDesktop = {
+        label,
       };
       // The key is resolved once per module instance, so each window needs one.
       vi.resetModules();
@@ -361,7 +361,7 @@ describe('recoveryService', () => {
     ) => svc.writeRecoverySnapshot({ content: CONTENT, title, projectId: null, scriptId: null });
 
     afterEach(() => {
-      delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+      delete (window as unknown as { openDraftDesktop?: unknown }).openDraftDesktop;
     });
 
     it('keeps the main window on the unsuffixed slot', async () => {

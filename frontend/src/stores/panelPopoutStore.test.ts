@@ -13,11 +13,11 @@ const tauriWindow = vi.hoisted(() => ({
 }));
 vi.mock('../services/platform', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/platform')>()),
-  isTauri: () => platform.tauri,
-  isMobileTauri: () => platform.mobile,
+  isNativeApp: () => platform.tauri,
+  isNativeMobile: () => platform.mobile,
 }));
-vi.mock('@tauri-apps/api/window', () => tauriWindow);
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => undefined) }));
+vi.mock('../desktop/window', () => tauriWindow);
+vi.mock('../desktop/bridge', async (importOriginal) => ({ ...(await importOriginal<typeof import('../desktop/bridge')>()), invoke: vi.fn(async () => undefined) }));
 
 describe('reading the displays for panel windows', () => {
   beforeEach(() => {

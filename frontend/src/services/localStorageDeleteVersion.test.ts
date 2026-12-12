@@ -11,6 +11,7 @@ import { createRequire } from 'node:module';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { DatabaseWrite } from '../desktop/database';
 
 type SqliteDatabase = import('node:sqlite').DatabaseSync;
 type SqliteConstructor = new (path: string) => SqliteDatabase;
@@ -31,7 +32,7 @@ const describeSqlite = DatabaseSync ? describe : describe.skip;
 
 let sqlite: SqliteDatabase;
 
-/** The slice of @tauri-apps/plugin-sql the store uses, over node:sqlite. */
+/** The slice of ../desktop/database the store uses, over node:sqlite. */
 function adapter(conn: SqliteDatabase) {
   // node:sqlite binds plain `?` by position; Tauri's `$n` may repeat or come
   // out of order, so each `$n` becomes a `?` with its value at that place.
@@ -40,11 +41,26 @@ function adapter(conn: SqliteDatabase) {
     const text = sql.replace(/\$(\d+)/g, (_m, n: string) => { values.push(params[Number(n) - 1]); return '?'; });
     return { stmt: conn.prepare(text), values: values as never[] };
   };
+  const execute = async (sql: string, params: readonly unknown[] = []) => {
+    const { stmt, values } = bind(sql, [...params]);
+    const r = stmt.run(...values);
+    return { rowsAffected: Number(r.changes), lastInsertId: Number(r.lastInsertRowid) };
+  };
   return {
-    execute: async (sql: string, params: unknown[] = []) => {
-      const { stmt, values } = bind(sql, params);
-      const r = stmt.run(...values);
-      return { rowsAffected: Number(r.changes), lastInsertId: Number(r.lastInsertRowid) };
+    execute,
+    migrate: async (apply: () => Promise<void>) => apply(),
+    batch: async (statements: DatabaseWrite[]) => {
+      conn.exec('BEGIN');
+      try {
+        for (const [sql, params, expected] of statements) {
+          const result = await execute(sql, params);
+          if (expected !== undefined && result.rowsAffected !== expected) throw new Error('SQLite write verification failed');
+        }
+        conn.exec('COMMIT');
+      } catch (err) {
+        conn.exec('ROLLBACK');
+        throw err;
+      }
     },
     select: async <T,>(sql: string, params: unknown[] = []) => {
       const { stmt, values } = bind(sql, params);
@@ -53,15 +69,19 @@ function adapter(conn: SqliteDatabase) {
   };
 }
 
-vi.mock('@tauri-apps/plugin-sql', () => ({
+vi.mock('../desktop/database', () => ({
   default: { load: async () => adapter(sqlite) },
 }));
-vi.mock('@tauri-apps/plugin-fs', () => ({
+vi.mock('../desktop/files', () => ({
   mkdir: async () => {}, writeFile: async () => {}, readFile: async () => new Uint8Array(),
   remove: async () => {}, exists: async () => true, BaseDirectory: { AppData: 0 },
 }));
-vi.mock('@tauri-apps/api/core', () => ({ convertFileSrc: (p: string) => p, invoke: async () => null }));
-vi.mock('@tauri-apps/api/path', () => ({ appDataDir: async () => '/tmp/opendraft-test' }));
+vi.mock('../desktop/bridge', async importOriginal => ({
+  ...await importOriginal<typeof import('../desktop/bridge')>(),
+  convertFileSrc: (p: string) => p,
+  invoke: async () => null,
+}));
+vi.mock('../desktop/paths', () => ({ appDataDir: async () => '/tmp/opendraft-test' }));
 
 const PROJECT = 'p1';
 let clock = Date.parse('2026-01-01T00:00:00Z');

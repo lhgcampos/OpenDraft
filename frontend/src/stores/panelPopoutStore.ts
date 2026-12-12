@@ -16,7 +16,7 @@
  * window to put a panel in.
  */
 import { create } from 'zustand';
-import { isTauri, isMobileTauri } from '../services/platform';
+import { isNativeApp, isNativeMobile } from '../services/platform';
 import { availableMonitorsOnDesktop } from '../services/desktopWindowApi';
 import { cascade, mirrorDocument, forwardShortcut, parseBounds, placePanelWindow, popupFeatures,
   type DisplayArea, type WindowBounds } from '../utils/panelPopoutDom';
@@ -82,7 +82,7 @@ const nativeFrames = new Map<string, WindowBounds | null>();
 let frameTimer: number | null = null;
 
 async function invokeApp<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  const { invoke } = await import('@tauri-apps/api/core');
+  const { invoke } = await import('../desktop/bridge');
   return invoke<T>(command, args);
 }
 
@@ -93,7 +93,7 @@ function panelLog(level: 'info' | 'warn' | 'error', message: string, error?: unk
   if (level === 'info') console.info(text);
   else if (error !== undefined) console[level](text, error);
   else console[level](text);
-  if (!isTauri()) return;
+  if (!isNativeApp()) return;
   const detail = error === undefined ? '' : ` ${error instanceof Error ? error.message : String(error)}`;
   invokeApp('panel_window_log', { level, message: text + detail }).catch(() => { /* the log is best effort */ });
 }
@@ -103,9 +103,9 @@ export async function refreshPanelDisplays(): Promise<void> {
   // query is also fatal: tao's MonitorHandle asserts the main thread, Tauri's
   // availableMonitors answers on a worker, and the panic aborts the app at
   // launch (2.16.0 TestFlight).
-  if (!isTauri() || isMobileTauri()) return;
+  if (!isNativeApp() || isNativeMobile()) return;
   try {
-    const { getCurrentWindow } = await import('@tauri-apps/api/window');
+    const { getCurrentWindow } = await import('../desktop/window');
     const editor = getCurrentWindow();
     const [position, size, scale] = await Promise.all([editor.outerPosition(), editor.outerSize(), editor.scaleFactor()]);
     appEditorBounds = { left: position.x / scale, top: position.y / scale, width: size.width / scale, height: size.height / scale };
@@ -130,7 +130,7 @@ export async function refreshPanelDisplays(): Promise<void> {
 
 export function canPopOutPanels(): boolean {
   if (typeof window === 'undefined' || typeof window.open !== 'function') return false;
-  if (isTauri()) return !isMobileTauri();
+  if (isNativeApp()) return !isNativeMobile();
   const ua = navigator.userAgent || '';
   if (/android|iphone|ipad|ipod|mobile/i.test(ua)) return false;
   return !(/macintosh/i.test(ua) && (navigator.maxTouchPoints ?? 0) > 1);
@@ -173,7 +173,7 @@ function originBounds(origin: PanelOrigin): { bounds: WindowBounds; content: boo
   const { area } = origin;
   if (!(area.width > 0 && area.height > 0)) return null;
   let page: { left: number; top: number };
-  if (isTauri()) {
+  if (isNativeApp()) {
     if (!appEditorContent) return null;
     page = appEditorContent;
   } else {
@@ -188,7 +188,7 @@ function originBounds(origin: PanelOrigin): { bounds: WindowBounds; content: boo
 }
 
 function editorBounds(): WindowBounds {
-  if (isTauri() && appEditorBounds) return appEditorBounds;
+  if (isNativeApp() && appEditorBounds) return appEditorBounds;
   return { left: window.screenX, top: window.screenY, width: window.outerWidth, height: window.outerHeight };
 }
 
@@ -355,11 +355,11 @@ export const usePanelPopoutStore = create<PanelPopoutState>((set, get) => {
       const start = saved ? null : origin ? originBounds(origin) : null;
       const content = !!start?.content;
       const bounds = cascade(placePanelWindow(saved ?? start?.bounds ?? null, editorBounds(), editorScreen(),
-        isTauri() ? displays : null, DEFAULT_SIZE), openWindows);
+        isNativeApp() ? displays : null, DEFAULT_SIZE), openWindows);
       const id = `${pageId}-${nextWindow++}`;
       // A browser lets a click open a window only from the window clicked in;
       // the desktop app opens every panel window through the editor's own.
-      const opener = !isTauri() && from && !from.closed ? from : window;
+      const opener = !isNativeApp() && from && !from.closed ? from : window;
       let win: Window | null = null;
       try {
         // 'about:blank', not '': WebKit hands the desktop app an empty URL for
@@ -395,7 +395,7 @@ export const usePanelPopoutStore = create<PanelPopoutState>((set, get) => {
         });
         if (out.emptied) shut(out.emptied);
         opened.focus();
-        if (isTauri()) {
+        if (isNativeApp()) {
           // The app places the window exactly (the page's features cannot,
           // across displays, in the macOS web view) and from now on says
           // where it is. False: the browser engine handles that (Windows).

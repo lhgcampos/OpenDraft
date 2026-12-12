@@ -10,7 +10,7 @@ import React, { useState } from 'react';
 import { ModalOverlay } from './ModalOverlay';
 import { useTranslation } from 'react-i18next';
 import { pickBackupFolder } from '../services/backupService';
-import { isDesktopTauri } from '../services/platform';
+import { isDesktopApp } from '../services/platform';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useBackupStatusStore } from '../stores/backupStatusStore';
 import { showToast } from './Toast';
@@ -26,7 +26,7 @@ interface Props {
 const BackupFolderPrompt: React.FC<Props> = ({ then, onClose, onFolderChosen }) => {
   const { t } = useTranslation(['backup', 'common']);
   const [busy, setBusy] = useState(false);
-  const desktop = isDesktopTauri();
+  const desktop = isDesktopApp();
 
   const apply = (handle: string, label: string) => {
     useSettingsStore.getState().setBackupFolder(handle, label);
@@ -54,7 +54,7 @@ const BackupFolderPrompt: React.FC<Props> = ({ then, onClose, onFolderChosen }) 
   const chooseDocumentsFolder = async () => {
     setBusy(true);
     try {
-      const { documentDir, join } = await import('@tauri-apps/api/path');
+      const { documentDir, join } = await import('../desktop/paths');
       const dir = await join(await documentDir(), 'OpenDraft Backups');
       apply(dir, dir);
     } catch (err) {

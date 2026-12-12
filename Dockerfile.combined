@@ -20,8 +20,8 @@ COPY frontend/ ./
 # Frontend tests check the collab server's code too (suggestionGuard.test.ts
 # imports ../../../collab-server/src), and `tsc -b` type-checks them.
 COPY collab-server/src/ /collab-server/src/
-# The app version comes from tauri.conf.json (services/appVersion.ts).
-COPY src-tauri/tauri.conf.json /src-tauri/tauri.conf.json
+# The Electron and web builds share their version.
+COPY package.json /package.json
 # Add-ons release CI checks out into build-plugins/ (see its README). They are
 # compiled in only when OPENDRAFT_PLUGINS names them, relative to /frontend,
 # e.g. ../build-plugins/OD-Sidekick/src/register.ts. Empty builds none.

@@ -1,6 +1,6 @@
 /** Android owns queue advancement. Polling reconciles the UI only; it is safe
  * to suspend this WebView between polls or between two spoken lines. */
-import { getOS, isTauri } from '../platform';
+import { getOS, isNativeApp } from '../platform';
 import { t } from '../../i18n';
 
 export interface BackgroundLine { text: string; voice: string | null; rate: number; pitch: number; gap: number }
@@ -14,10 +14,10 @@ export interface BackgroundState {
 }
 type Request = (request: Record<string, unknown>) => Promise<BackgroundState>;
 const nativeRequest: Request = async (request) => {
-  const { invoke } = await import('@tauri-apps/api/core');
+  const { invoke } = await import('../../desktop/bridge');
   return invoke('tts_table_read', { request });
 };
-export const hasAndroidBackgroundRead = () => isTauri() && getOS() === 'android';
+export const hasAndroidBackgroundRead = () => isNativeApp() && getOS() === 'android';
 export const backgroundReadError = () => t('messages:tts.backgroundStopped');
 export const releaseAndroidBackgroundRead = () => nativeRequest({ action: 'release' });
 

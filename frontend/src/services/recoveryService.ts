@@ -1,3 +1,5 @@
+import { desktopBridge } from '../desktop/bridge';
+
 import { prepareReviewSave } from '../utils/reviewSave';
 /**
  * The crash-recovery copy of the document being edited.
@@ -84,13 +86,9 @@ function storageKey(): string {
 
 function resolveStorageKey(): string {
   try {
-    const internals = (
-      window as unknown as {
-        __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } };
-      }
-    ).__TAURI_INTERNALS__;
-    if (internals) {
-      const label = internals.metadata?.currentWindow?.label;
+    const bridge = desktopBridge();
+    if (bridge) {
+      const label = bridge.label;
       return typeof label === 'string' && label.length > 0 && label !== 'main'
         ? `${STORAGE_KEY_BASE}:${label}`
         : STORAGE_KEY_BASE;

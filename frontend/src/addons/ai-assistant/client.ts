@@ -16,7 +16,7 @@
  * normalized reply, and turns a model's JSON into tool calls.
  */
 import type { ToolDefinition } from './commands/types';
-import { isTauri } from '../../services/platform';
+import { isNativeApp } from '../../services/platform';
 import { t } from '../../i18n';
 
 export type AiProviderKind = 'ollama' | 'openai';
@@ -78,7 +78,7 @@ export function describeNetworkError(settings: AiSettings, err: unknown): string
   const base = normalizeBaseUrl(settings.baseUrl);
   const message = err instanceof Error ? err.message : String(err);
   if (/failed to fetch|networkerror|load failed/i.test(message)) {
-    if (isTauri() && !isLocalHost(base)) {
+    if (isNativeApp() && !isLocalHost(base)) {
       return t('addons:assistant.error.unreachableDesktop', { base });
     }
     return t('addons:assistant.error.unreachable', { base });

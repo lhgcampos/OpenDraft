@@ -15,7 +15,7 @@ import {
   getCachedImage,
   getCachedPage,
   getCachedPages,
-  getManualStatus,
+  prepareManual,
   dropOtherPlatformText,
   getManualStylesheet,
   isUpdateAvailable,
@@ -28,6 +28,7 @@ import {
 } from '../services/userManual';
 import { useSwipeDismiss, useSwipeEdge } from '../hooks/useTouch';
 import { openExternal } from '../services/platform';
+import { onlineServicesEnabled } from '../services/onlinePolicy';
 
 interface UserManualDialogProps {
   onClose: () => void;
@@ -178,7 +179,7 @@ const UserManualDialog: React.FC<UserManualDialogProps> = ({ onClose }) => {
 
   const refresh = useCallback(async () => {
     try {
-      const s = await getManualStatus();
+      const s = await prepareManual();
       setStatus(s);
       if (s.installed) {
         setPages(await getCachedPages());
@@ -507,7 +508,7 @@ const UserManualDialog: React.FC<UserManualDialogProps> = ({ onClose }) => {
               {updateReady && <span className="manual-update-badge">{t('menu:manual.updateAvailable')}</span>}
             </div>
           )}
-          {status?.installed && (
+          {status?.installed && onlineServicesEnabled() && (
             <>
               <button className="dialog-btn" onClick={openOnline} disabled={busy} title={t('menu:manual.onlineTitle')}>
                 <FaExternalLinkAlt /> {t('menu:manual.online')}

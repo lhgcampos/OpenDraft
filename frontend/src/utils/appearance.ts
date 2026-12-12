@@ -68,9 +68,9 @@ export function applyAppearance(a: Appearance, root: Pick<Element, 'setAttribute
  */
 export async function applyNativeTheme(a: Appearance): Promise<void> {
   try {
-    const { isDesktopTauri } = await import('../services/platform');
-    if (!isDesktopTauri()) return;
-    const { getCurrentWindow } = await import('@tauri-apps/api/window');
+    const { isDesktopApp } = await import('../services/platform');
+    if (!isDesktopApp()) return;
+    const { getCurrentWindow } = await import('../desktop/window');
     await getCurrentWindow().setTheme(themeOf(a));
   } catch (err) {
     console.warn('[appearance] could not set the window theme', err);

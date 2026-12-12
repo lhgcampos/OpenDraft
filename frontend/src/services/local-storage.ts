@@ -6,7 +6,7 @@ import { prepareReviewSave } from '../utils/reviewSave';
  * Mirrors every method exported by `api` in api.ts but reads/writes from
  * a local SQLite database + filesystem instead of the Python backend.
  *
- * This file is **only** imported dynamically when `isTauri()` is true,
+ * This file is **only** imported dynamically when `isNativeApp()` is true,
  * so it is tree-shaken out of web builds.
  *
  * Key differences from the old mobile-storage.ts:
@@ -25,9 +25,10 @@ import {
   remove,
   exists,
   BaseDirectory,
-} from '@tauri-apps/plugin-fs';
-import { convertFileSrc } from '@tauri-apps/api/core';
-import { appDataDir } from '@tauri-apps/api/path';
+} from '../desktop/files';
+import { convertFileSrc } from '../desktop/bridge';
+import { appDataDir } from '../desktop/paths';
+import type { DatabaseWrite } from '../desktop/database';
 import { getCollabWsUrl } from '../config';
 import type {
   ProjectInfo,
@@ -363,17 +364,18 @@ export async function createLocalStorage() {
       const contentStr = data.content ? JSON.stringify(prepareReviewSave(data.content)) : null;
       const sizeBytes = contentStr ? new Blob([contentStr]).size : 0;
       const format = normalizeFormat(data.format);
-      await db.execute(
+      const writes: DatabaseWrite[] = [[
         'INSERT INTO scripts (id, project_id, title, size_bytes, created_at, updated_at, format) VALUES ($1, $2, $3, $4, $5, $6, $7)',
         [id, projectId, data.title, sizeBytes, ts, ts, format],
-      );
+      ]];
       if (contentStr) {
-        await db.execute(
+        writes.push([
           'INSERT INTO script_content (script_id, content) VALUES ($1, $2)',
           [id, contentStr],
-        );
+        ]);
       }
-      await db.execute('UPDATE projects SET updated_at = $1 WHERE id = $2', [ts, projectId]);
+      writes.push(['UPDATE projects SET updated_at = $1 WHERE id = $2', [ts, projectId]]);
+      await db.batch(writes);
       if (!data.skipFileSync) {
         await linkedFileHook((lf) => lf.afterScriptCreated(projectId, {
           id, title: data.title, format, content: data.content ?? null,
@@ -433,49 +435,25 @@ export async function createLocalStorage() {
       const sort_order = data.sort_order ?? existing.meta.sort_order;
       const ts = now();
 
-      // Write content FIRST, then metadata. tauri-plugin-sql's pool means we
-      // can't safely BEGIN/COMMIT across execute() calls, so we order writes
-      // so a content failure leaves scripts.updated_at at the old value --
-      // never a half-saved state where metadata advances but content didn't.
-      const existingContent = await db.select<any[]>(
-        'SELECT script_id FROM script_content WHERE script_id = $1', [scriptId]
-      );
-      if (existingContent.length > 0) {
-        await db.execute(
-          'UPDATE script_content SET content = $1 WHERE script_id = $2',
-          [contentStr, scriptId],
-        );
-      } else if (contentStr) {
-        await db.execute(
-          'INSERT INTO script_content (script_id, content) VALUES ($1, $2)',
-          [scriptId, contentStr],
-        );
-      }
-
-      // Verify content actually persisted at the expected byte length. Catches
-      // silent IPC truncation, driver-level write failures, and any other
-      // class of error that returns success but doesn't land the bytes.
-      // CAST AS BLOB so LENGTH() returns UTF-8 byte count, matching sizeBytes.
+      const writes: DatabaseWrite[] = [];
       if (contentStr) {
-        const verify = await db.select<any[]>(
-          'SELECT LENGTH(CAST(content AS BLOB)) AS bytes FROM script_content WHERE script_id = $1',
-          [scriptId],
-        );
-        const persistedBytes = Number(verify[0]?.bytes ?? 0);
-        if (persistedBytes !== sizeBytes) {
-          throw new Error(
-            `Save verification failed: expected ${sizeBytes} bytes in script_content, found ${persistedBytes}. ` +
-            `Script "${title}" was NOT saved correctly. Try again, and if this persists please report the issue.`,
-          );
-        }
+        writes.push([
+          `INSERT INTO script_content (script_id, content) VALUES ($1, $2)
+           ON CONFLICT(script_id) DO UPDATE SET content = excluded.content`,
+          [scriptId, contentStr],
+        ]);
       }
-
-      await db.execute(
-        'UPDATE scripts SET title = $1, size_bytes = $2, updated_at = $3, color = $4, pinned = $5, sort_order = $6 WHERE id = $7',
-        [title, sizeBytes, ts, color, pinned ? 1 : 0, sort_order, scriptId],
-      );
-
-      await db.execute('UPDATE projects SET updated_at = $1 WHERE id = $2', [ts, projectId]);
+      // Check the stored UTF-8 byte length inside the transaction. A mismatch
+      // aborts the write and leaves both the script and project metadata intact.
+      writes.push([
+        `UPDATE scripts SET title = $1, size_bytes = $2, updated_at = $3, color = $4, pinned = $5, sort_order = $6
+         WHERE id = $7 AND project_id = $8 AND $2 = COALESCE(
+           (SELECT LENGTH(CAST(content AS BLOB)) FROM script_content WHERE script_id = $7), 0
+         )`,
+        [title, sizeBytes, ts, color, pinned ? 1 : 0, sort_order, scriptId, projectId],
+        1,
+      ], ['UPDATE projects SET updated_at = $1 WHERE id = $2', [ts, projectId]]);
+      await db.batch(writes);
 
       const meta = { ...existing.meta, title, size_bytes: sizeBytes, updated_at: ts, color, pinned, sort_order };
       // A pin or a colour is library-only; the file hears about the text and
@@ -530,17 +508,18 @@ export async function createLocalStorage() {
       const sizeBytes = contentStr ? new Blob([contentStr]).size : 0;
       const title = `${original.meta.title} (Copy)`;
 
-      await db.execute(
+      const writes: DatabaseWrite[] = [[
         'INSERT INTO scripts (id, project_id, title, size_bytes, created_at, updated_at, format) VALUES ($1, $2, $3, $4, $5, $6, $7)',
         [id, projectId, title, sizeBytes, ts, ts, normalizeFormat(original.meta.format)],
-      );
+      ]];
       if (contentStr) {
-        await db.execute(
+        writes.push([
           'INSERT INTO script_content (script_id, content) VALUES ($1, $2)',
           [id, contentStr],
-        );
+        ]);
       }
-      await db.execute('UPDATE projects SET updated_at = $1 WHERE id = $2', [ts, projectId]);
+      writes.push(['UPDATE projects SET updated_at = $1 WHERE id = $2', [ts, projectId]]);
+      await db.batch(writes);
       await linkedFileHook((lf) => lf.afterScriptCreated(projectId, {
         id, title, format: normalizeFormat(original.meta.format),
         content: (original.content as Record<string, unknown> | null) ?? null,
@@ -590,10 +569,10 @@ export async function createLocalStorage() {
       const commitId = uuid();
       const ts = now();
 
-      await db.execute(
+      const writes: DatabaseWrite[] = [[
         'INSERT INTO version_commits (id, project_id, message, created_at) VALUES ($1, $2, $3, $4)',
         [commitId, projectId, message, ts],
-      );
+      ]];
 
       for (const s of scripts) {
         const contentStr = s.content || '';
@@ -602,12 +581,14 @@ export async function createLocalStorage() {
         const inherited = (prevHash === hash && lastCommitId) ? 1 : 0;
 
         const vsId = uuid();
-        await db.execute(
+        writes.push([
           `INSERT INTO version_scripts (id, commit_id, script_id, title, content, content_hash, inherited)
            VALUES ($1, $2, $3, $4, $5, $6, $7)`,
           [vsId, commitId, s.id, s.title, inherited ? null : contentStr, hash, inherited],
-        );
+        ]);
       }
+
+      await db.batch(writes);
 
       return { hash: commitId, short_hash: shortHash(commitId), message, date: ts };
     },
@@ -732,33 +713,33 @@ export async function createLocalStorage() {
       );
       const formats = new Map(formatRows.map((r) => [r.id, r.format]));
 
-      // Delete current scripts and content
-      await db.execute(
-        'DELETE FROM script_content WHERE script_id IN (SELECT id FROM scripts WHERE project_id = $1)',
-        [projectId],
-      );
-      await db.execute('DELETE FROM scripts WHERE project_id = $1', [projectId]);
+      // Replace the working copy as one transaction. A failed insert keeps the
+      // current version intact.
+      const writes: DatabaseWrite[] = [
+        ['DELETE FROM script_content WHERE script_id IN (SELECT id FROM scripts WHERE project_id = $1)', [projectId]],
+        ['DELETE FROM scripts WHERE project_id = $1', [projectId]],
+      ];
 
-      // Re-insert from version
       for (const s of versionScripts) {
         const sizeBytes = s.content ? new Blob([s.content]).size : 0;
         let format = formats.get(s.script_id);
         if (!format && s.content) {
           try { format = looksLikeTreatment(JSON.parse(s.content)) ? 'treatment' : null; } catch { /* keep default */ }
         }
-        await db.execute(
+        writes.push([
           'INSERT INTO scripts (id, project_id, title, size_bytes, created_at, updated_at, format) VALUES ($1, $2, $3, $4, $5, $6, $7)',
           [s.script_id, projectId, s.title, sizeBytes, ts, ts, normalizeFormat(format)],
-        );
+        ]);
         if (s.content) {
-          await db.execute(
+          writes.push([
             'INSERT INTO script_content (script_id, content) VALUES ($1, $2)',
             [s.script_id, s.content],
-          );
+          ]);
         }
       }
 
-      await db.execute('UPDATE projects SET updated_at = $1 WHERE id = $2', [ts, projectId]);
+      writes.push(['UPDATE projects SET updated_at = $1 WHERE id = $2', [ts, projectId]]);
+      await db.batch(writes);
       await linkedFileHook((lf) => lf.afterVersionRestored(projectId));
 
       return {
@@ -1064,16 +1045,9 @@ export async function createLocalStorage() {
 
     ...locationApi,
 
-    // ── Link preview (via Tauri command) ──────────────────────────────────
-
+    // Keep the link usable without resolving metadata from its destination.
     async fetchLinkPreview(url: string): Promise<LinkPreview> {
-      try {
-        const { invoke } = await import('@tauri-apps/api/core');
-        return await invoke<LinkPreview>('fetch_link_preview', { url });
-      } catch {
-        // Fallback: return minimal preview with just the URL
-        return { url, title: '', description: '', image: '', site_name: '' };
-      }
+      return { url, title: '', description: '', image: '', site_name: '' };
     },
 
     // ── Formatting templates ──────────────────────────────────────────────

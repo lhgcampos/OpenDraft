@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import { readFile } from 'node:fs/promises'
 import { rtlPlugins } from './vite.rtl'
 import { buildTimePlugins } from './vite.plugins'
 
@@ -67,11 +68,38 @@ function legacyTranspile(): Plugin {
   }
 }
 
-// https://vite.dev/config/
-export default defineConfig({
+// Bundle the existing manual and the screenshots it uses for the desktop's
+// offline viewer. The web deployment can still fetch its manual on demand.
+function bundledManual(): Plugin {
+  const root = new URL('../', import.meta.url)
+  return {
+    name: 'bundled-manual',
+    apply: 'build',
+    async generateBundle() {
+      const manifestPath = 'user-manual/manifest.json'
+      const manifest = await readFile(new URL(manifestPath, root), 'utf8')
+      const { pages } = JSON.parse(manifest) as { pages: { slug: string }[] }
+      const paths = new Set([manifestPath, 'user-manual/style.css'])
+      for (const { slug } of pages) {
+        const pagePath = `user-manual/${slug}`
+        const page = await readFile(new URL(pagePath, root), 'utf8')
+        paths.add(pagePath)
+        for (const [, src] of page.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)) {
+          if (src.startsWith('../images/')) paths.add(src.slice(3))
+          if (src.startsWith('screenshots/')) paths.add(`user-manual/${src}`)
+        }
+      }
+      for (const fileName of paths) {
+        this.emitFile({ type: 'asset', fileName, source: await readFile(new URL(fileName, root)) })
+      }
+    },
+  }
+}
+
+export default defineConfig(({ mode }) => ({
   // buildTimePlugins: plugins from other repos named by OPENDRAFT_PLUGINS
   // (vite.plugins.ts); none unless it is set.
-  plugins: [buildTimePlugins(), react(), legacyTranspile()],
+  plugins: [buildTimePlugins(), react(), legacyTranspile(), ...(mode === 'desktop' ? [bundledManual()] : [])],
 
   // Mirrored (right-to-left) rules for Arabic and Persian, emitted beside the
   // originals and scoped to [dir="rtl"] — see vite.rtl.ts.
@@ -81,7 +109,6 @@ export default defineConfig({
     },
   },
 
-  // Allow Tauri dev server to connect
   server: {
     host: true,
     strictPort: true,
@@ -100,10 +127,9 @@ export default defineConfig({
     plugins: () => [buildTimePlugins()],
   },
 
-  // Tauri expects a fixed output directory
   build: {
     outDir: 'dist',
     // build.target is kept for CSS transpilation (cssTarget inherits from it)
     target: BUILD_TARGET,
   },
-})
+}))

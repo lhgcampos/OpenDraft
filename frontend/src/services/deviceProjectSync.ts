@@ -1,3 +1,4 @@
+import { onlineServicesEnabled } from './onlinePolicy';
 /** Syncs screenplay content between a native library project and its cloud
  * counterpart. SQLite remains the writer's local authority. No device save
  * waits for the network, and a pull never writes into an open editor. */
@@ -14,7 +15,7 @@ import { scopeForCloud } from './offlineCloud';
 import { keepProjectPart, syncProjectExtras, type ProjectExtra } from './deviceProjectExtras';
 import { DeviceSyncMessage, itemId, itemKey, needsDecision, SyncAttempts, type SyncAttempt } from './syncAttempts';
 import { documentKey, findWindowWithDocument, scriptOpenAnywhere, scriptShowingNow } from './openDocuments';
-import { isTauri } from './platform';
+import { isNativeApp } from './platform';
 import {
   activeBindings, clearSyncAttempt, disableBinding, enableBinding, forgetScriptBase, noteUploadHash,
   projectHasLinkedScripts, pullDeviceContent, readBinding, readDeviceContent, readScriptBaseContent, readScriptBases,
@@ -67,7 +68,7 @@ const blank = () => ({
 
 export { DeviceSyncMessage };
 
-export const supportsDeviceSync = () => isTauri() && useStorageStatusStore.getState().mode === 'sqlite';
+export const supportsDeviceSync = () => onlineServicesEnabled() && isNativeApp() && useStorageStatusStore.getState().mode === 'sqlite';
 const cloudProject = (binding: DeviceBinding) => `sync-${binding.binding_id}`;
 
 function publish(projectId: string, status: DeviceSyncStatus) {

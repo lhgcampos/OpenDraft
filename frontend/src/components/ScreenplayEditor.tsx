@@ -5,43 +5,25 @@ import { isNotFoundError } from '../utils/notFound';
 import { usePluginDataStore } from '../stores/pluginDataStore';
 import React, { useEffect, useLayoutEffect, useCallback, useRef, useState, useMemo, useSyncExternalStore } from 'react';
 import { panelResize } from '../utils/panelResize';
-import { ModalOverlay } from './ModalOverlay';
 import { useTranslation, Trans } from 'react-i18next';
 import { t as tg } from '../i18n';
 import { templatePlaceholder } from '../editor/elementLabels';
 import { useEditor, EditorContent, type Editor } from '@tiptap/react';
-import Document from '@tiptap/extension-document';
-import Text from '@tiptap/extension-text';
-import { ScreenplayHardBreak, HardBreakLeafText } from '../editor/extensions/ScreenplayHardBreak';
-import Bold from '@tiptap/extension-bold';
-import Italic from '@tiptap/extension-italic';
-import Underline from '@tiptap/extension-underline';
 import History from '@tiptap/extension-history';
 import Collaboration from '@tiptap/extension-collaboration';
 import CollaborationCursor from '@tiptap/extension-collaboration-cursor';
 import Dropcursor from '@tiptap/extension-dropcursor';
 import Gapcursor from '@tiptap/extension-gapcursor';
-import TextAlign from '@tiptap/extension-text-align';
 import Placeholder from '@tiptap/extension-placeholder';
-import { InkAwareColor } from '../editor/extensions/InkAwareColor';
-import { RevisionMark, RevisionTextStyle } from '../editor/extensions/RevisionMark';
+import { RevisionMark } from '../editor/extensions/RevisionMark';
 import { LockedPages } from '../editor/extensions/LockedPages';
 import { assignSceneNumbers } from '../utils/sceneNumbers';
-import FontFamily from '../editor/extensions/ScreenplayFontFamily';
 import { Extension } from '@tiptap/core';
 import * as Y from 'yjs';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 
-import {
-  SceneHeading, Action, Character, Dialogue, Parenthetical,
-  Transition, General, Shot, NewAct, EndOfAct, Lyrics,
-  Section, Note,
-  ShowEpisode, CastList, FontSize, PasteFormatting, ScriptNoteMark, TagMark,
-  FormatOverride, CustomElement, DualDialogue, DualDialogueColumn,
-  TitlePage,
-  AvBlock, AvRow, AvCell, AvPara, AvShot, AvDirection, AvGraphic, AvImage, AvKeymap, AvCueDecorations,
-  StartsNewPage, Bookmark, Alternates, Suggestions,
-} from '../editor/extensions';
+import { ScriptNoteMark, TagMark, AvKeymap, AvCueDecorations, StartsNewPage, Bookmark, Alternates, Suggestions } from '../editor/extensions';
+import { baseScreenplayExtensions, screenplayFormattingExtensions, screenplayAlignment, screenplayBlockExtensions, screenplayElementTypes as ALL_ELEMENT_TYPES } from '../editor/screenplaySchema';
 import { ElementNumbers, ELEMENT_NUMBERS_REFRESH } from '../editor/extensions/ElementNumbers';
 import { FocusMode, FOCUS_MODE_REFRESH, FOCUS_MODE_SHORTCUT } from '../editor/extensions/FocusMode';
 import { onBrowserFullscreenExit, setAppFullscreen } from '../services/fullscreen';
@@ -50,10 +32,6 @@ import { registerAvCellPicker, isInAvCell, AV_BASE_CELL_ELEMENT_IDS } from '../e
 import { avCellElementRules } from '../utils/avCellElements';
 import { isBlankBlock, previousSiblingBlock, blankLineTypeFor } from '../editor/blankLine';
 import { enterFromNumberedHeading } from '../editor/numberedHeadingEnter';
-import Strike from '@tiptap/extension-strike';
-import Subscript from '@tiptap/extension-subscript';
-import Superscript from '@tiptap/extension-superscript';
-import { PastedHighlight } from '../editor/extensions/PastedHighlight';
 import { useFormattingTemplateStore, subscribeActiveTemplate } from '../stores/formattingTemplateStore';
 import { generateTemplateCss, generatePlaceholderLocaleCss, generateLineSpacingCss, injectTemplateCss } from '../utils/templateCss';
 import { docHasAnyText } from '../utils/docText';
@@ -64,7 +42,6 @@ import type { FootnotePageAssignment } from '../editor/pagination';
 import type { EndnotePage } from '../utils/footnotes';
 import { createContdCasePlugin } from '../editor/contdCase';
 import { installMobileMouseSelection } from '../editor/mobileMouseSelection';
-import { ScreenplayImage } from '../editor/extensions/ScreenplayImage';
 import { buildImageAttrs, insertImageNode, warnIfImageDegraded } from '../utils/insertImage';
 import { demoteDataUrlsToScratch, promoteScratchImages } from '../services/promoteScratchAssets';
 import { docHasInlineImageBytes, docHasScratchImages } from '../utils/scratchRefs';
@@ -236,6 +213,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useGoBack, useGoBackTo } from '../hooks/useGoBack';
 import { useWritingReview } from '../hooks/useWritingReview';
 import { setPendingSaveFlush, leaveEditor as leaveEditorScreen } from '../services/pendingSave';
+import { requestDocumentReplacement } from '../utils/appCommands';
 import OpenFile from './OpenFile';
 import type { OpenSource } from './OpenFile';
 import WelcomeDialog, { type WelcomeChoice } from './WelcomeDialog';
@@ -276,7 +254,7 @@ import { useLinkedFileStore, autoSaveAppliesToOpenDocument } from '../stores/lin
 import { startCollabSync, stopCollabSync } from '../services/collabSync';
 import { errorText, forgetLiveMoves, isMovingToLive, isScriptLiveError, keepEditsBeside, moveToLiveSession, openLiveScript, opensLive } from '../services/liveScripts';
 import { collabAuthApi, setLogoutCollabTeardown, setLogoutEditorReset, ensureCollabAuthenticated, collabAuthUnavailableMessage } from '../services/collabAuth';
-import { getOS, isIpad, platformFetch, isTauri, isDesktopTauri, needsSelectionHandles } from '../services/platform';
+import { getOS, isIpad, platformFetch, isNativeApp, isDesktopApp, needsSelectionHandles } from '../services/platform';
 import { reportSaveError } from '../stores/saveErrorStore';
 import { offlineCloudStatus, readOfflineCloudMerge, resolveOfflineCloudConflict, subscribeOfflineCloud } from '../services/offlineCloud';
 import { MergeConflictDialog, type MergeOutcome } from './MergeConflictDialog';
@@ -362,12 +340,6 @@ const DEFAULT_NEXT_TYPE: Record<string, string> = {
   showEpisode: 'action',
   castList: 'castList',
 };
-
-const ALL_ELEMENT_TYPES: ElementType[] = [
-  'sceneHeading', 'action', 'character', 'dialogue', 'parenthetical',
-  'transition', 'general', 'shot', 'newAct', 'endOfAct', 'lyrics',
-  'showEpisode', 'castList', 'section', 'note',
-];
 
 /**
  * Load a shared script's project and saved content for a collaboration guest.
@@ -1794,8 +1766,6 @@ const ScreenplayEditor: React.FC = () => {
 
   // ── Drag-and-drop file import state ──
   const [dragOverEditor, setDragOverEditor] = useState(false);
-  const [pendingDropFile, setPendingDropFile] = useState<File | null>(null);
-  const [dropConfirmOpen, setDropConfirmOpen] = useState(false);
 
   // Element picker state. `availableTypes`, when set, restricts the picker to
   // that exact list — used inside AV cells, where the list is whatever the
@@ -2403,17 +2373,11 @@ const ScreenplayEditor: React.FC = () => {
 
   const editor = useEditor({
     extensions: [
-      Document,
-      // HardBreakLeafText must travel with ScreenplayHardBreak — see that module.
-      Text, ScreenplayHardBreak, HardBreakLeafText,
-      Bold, Italic, Underline, Strike, Dropcursor, Gapcursor,
-      Subscript, Superscript,
-      PastedHighlight.configure({ multicolor: true }),
-      RevisionTextStyle, InkAwareColor, FontFamily, FontSize, PasteFormatting,
-      FormatOverride, CustomElement, ScreenplayImage,
+      ...baseScreenplayExtensions, Dropcursor, Gapcursor,
+      ...screenplayFormattingExtensions,
       // Use History in normal mode, Collaboration in collab mode
       ...(collabMode ? collabExtensions : [History.configure({ newGroupDelay: 150 })]),
-      TextAlign.configure({ types: [...ALL_ELEMENT_TYPES, 'customElement'] }),
+      screenplayAlignment,
       Placeholder.configure({
         placeholder: ({ node }) => {
           // Check template rules first for custom placeholders
@@ -2447,11 +2411,7 @@ const ScreenplayEditor: React.FC = () => {
           return m[node.type.name] || '';
         },
       }),
-      SceneHeading, Action, Character, Dialogue, Parenthetical,
-      Transition, General, Shot, NewAct, EndOfAct, Lyrics,
-      Section, Note,
-      ShowEpisode, CastList, DualDialogue, DualDialogueColumn, TitlePage,
-      AvBlock, AvRow, AvCell, AvPara, AvShot, AvDirection, AvGraphic, AvImage, AvKeymap, AvCueDecorations,
+      ...screenplayBlockExtensions, AvKeymap, AvCueDecorations,
       ElementNumbers.configure({
         getRules: getElementNumberingRules,
         canRepair: () => !useSuggestModeStore.getState().suggesting,
@@ -3305,6 +3265,7 @@ const ScreenplayEditor: React.FC = () => {
   const scriptIsLinked = Boolean(openScriptFile && openScriptFile.scriptId === currentScriptId);
   const autoSaveIntervalSeconds = useSettingsStore((s) => s.autoSaveIntervalSeconds);
   const lastSavedJsonRef = useRef<string>('');
+  const libraryAutoSave = useRef<Promise<void> | null>(null);
   // Tracks whether the script currently in the editor has real (textful) content
   // saved. When true, an auto-save that finds the editor body suddenly empty is
   // treated as an editor glitch (reset/remount) and skipped — never written.
@@ -3658,7 +3619,7 @@ const ScreenplayEditor: React.FC = () => {
     if (!editor || !currentProject || !currentScriptId || isCollabGuest || !autoSaveLibrary) return;
     const { setSaveStatus } = useEditorStore.getState();
     const timer = setInterval(() => {
-      if (scriptSwitchingRef.current) return;
+      if (scriptSwitchingRef.current || libraryAutoSave.current) return;
       const content = buildSaveContent();
       if (!content) return;
       // Data-loss guard: never let an empty/just-reset editor body overwrite a
@@ -3673,13 +3634,16 @@ const ScreenplayEditor: React.FC = () => {
           setSaveStatus('error', tg('projects:view.liveSavePaused'));
           return;
         }
-        lastSavedJsonRef.current = json;
-        lastSavedNonEmptyRef.current = docHasAnyText(content);
         setSaveStatus('saving');
         const writingSaved = captureWritingSave();
-        scriptApi.saveScript(currentProject.id, currentScriptId, { content }).then(() => {
+        libraryAutoSave.current = scriptApi.saveScript(currentProject.id, currentScriptId, { content }).then(() => {
+          const active = useProjectStore.getState();
+          if (active.currentProject?.id !== currentProject.id || active.currentScriptId !== currentScriptId) return;
+          lastSavedJsonRef.current = json;
+          lastSavedNonEmptyRef.current = docHasAnyText(content);
           writingSaved?.();
-          setSaveStatus('saved');
+          const latest = buildSaveContent();
+          setSaveStatus(latest && JSON.stringify(latest) === json ? 'saved' : 'unsaved');
         }).catch((err) => {
           if (isScriptLiveError(err)) {
             // Shared since it was opened: keep these edits as a copy, then
@@ -3696,6 +3660,8 @@ const ScreenplayEditor: React.FC = () => {
           // errors (401/402/403); reportSaveError skips them.  All other
           // failures get a blocking modal the user must acknowledge.
           reportSaveError(err, 'auto-save');
+        }).finally(() => {
+          libraryAutoSave.current = null;
         });
       }
     }, autoSaveIntervalSeconds * 1000);
@@ -4011,6 +3977,7 @@ const ScreenplayEditor: React.FC = () => {
     // leave guard; all that is left here is the browser's own "Leave page?"
     // for a tab with unsaved changes.
     if (!autoSaveLibrary) {
+      if (isDesktopApp()) return;
       const promptBeforeUnload = (event: BeforeUnloadEvent) => {
         if (editor.isDestroyed) return;
         const status = useEditorStore.getState().saveStatus;
@@ -4033,15 +4000,17 @@ const ScreenplayEditor: React.FC = () => {
     };
 
     const flushPendingSave = async (): Promise<void> => {
+      await libraryAutoSave.current;
       if (editor.isDestroyed) return;
       const content = buildSaveContent();
       if (!content || blankOverSaved(content)) return;
       const json = JSON.stringify(content);
       if (json === lastSavedJsonRef.current) return;
-      lastSavedJsonRef.current = json;
       const writingSaved = captureWritingSave();
       try {
         await scriptApi.saveScript(pid, sid, { content });
+        lastSavedJsonRef.current = json;
+        lastSavedNonEmptyRef.current = docHasAnyText(content);
         writingSaved?.();
       } catch (err) {
         // Bubble through console — the close handler decides what to do
@@ -4051,23 +4020,22 @@ const ScreenplayEditor: React.FC = () => {
       }
     };
 
-    // ── Tauri path ────────────────────────────────────────────────────────
+    // Native close waits for persistence before destroying the window.
     let unlistenCloseRequested: (() => void) | null = null;
     let cancelled = false;
 
-    if (isTauri()) {
+    if (isNativeApp()) {
       (async () => {
         try {
           const { getCurrentWebviewWindow } = await import(
-            '@tauri-apps/api/webviewWindow'
+            '../desktop/window'
           );
           const win = getCurrentWebviewWindow();
           const unlisten = await win.onCloseRequested(async (event) => {
             if (editor.isDestroyed) return;
             const content = buildSaveContent();
-            if (!content || blankOverSaved(content)) return;
-            const json = JSON.stringify(content);
-            if (json === lastSavedJsonRef.current) return;
+            if (!libraryAutoSave.current &&
+                (!content || blankOverSaved(content) || JSON.stringify(content) === lastSavedJsonRef.current)) return;
             // We have unsaved edits.  Block the close, run the save, then
             // close programmatically.  If the save fails, ask the user
             // before discarding their work.
@@ -4091,7 +4059,7 @@ const ScreenplayEditor: React.FC = () => {
       })();
     }
 
-    // ── Web path (and a defensive fallback for Tauri) ─────────────────────
+    // The browser has only its synchronous beforeunload prompt.
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
       if (editor.isDestroyed) return;
       const content = buildSaveContent();
@@ -4112,7 +4080,7 @@ const ScreenplayEditor: React.FC = () => {
       event.preventDefault();
       event.returnValue = '';
     };
-    window.addEventListener('beforeunload', handleBeforeUnload);
+    if (!isDesktopApp()) window.addEventListener('beforeunload', handleBeforeUnload);
 
     // ── Router path ───────────────────────────────────────────────────────
     // Neither hook above fires when the app navigates to another screen of
@@ -4230,7 +4198,7 @@ const ScreenplayEditor: React.FC = () => {
       // On the web every script is on the server, and so is a cloud script in
       // the apps: both belong to the signed-in account. A script on this
       // device belongs to nobody in particular.
-      const onServer = !isTauri() || isCloudScript(currentProject.id, currentScriptId);
+      const onServer = !isNativeApp() || isCloudScript(currentProject.id, currentScriptId);
       const owner = onServer ? useSettingsStore.getState().collabAuth.user?.id ?? null : null;
       rememberLastSession(currentProject.id, currentScriptId, owner);
       return;
@@ -5303,7 +5271,7 @@ const ScreenplayEditor: React.FC = () => {
     }
     console.log('[file-assoc] opening:', filePath);
     try {
-      const { invoke } = await import('@tauri-apps/api/core');
+      const { invoke } = await import('../desktop/bridge');
 
       let text: string | null = null;
       let bytes: ArrayBuffer | null = null;
@@ -5364,7 +5332,7 @@ const ScreenplayEditor: React.FC = () => {
       // task. Claiming an origin OpenDraft cannot write back to would fail at
       // Save, which is later and worse than importing a copy.
       const inPlace =
-        isDesktopTauri() &&
+        isDesktopApp() &&
         !filePath.startsWith('content://') &&
         IN_PLACE_ORIGIN_EXTENSIONS.includes(extensionOf(filename));
 
@@ -5410,17 +5378,17 @@ const ScreenplayEditor: React.FC = () => {
     let invokeRef: ((cmd: string) => Promise<string | null>) | null = null;
 
     (async () => {
-      const { isTauri } = await import('../services/platform');
-      if (!isTauri() || cancelled) return;
+      const { isNativeApp } = await import('../services/platform');
+      if (!isNativeApp() || cancelled) return;
 
-      const { invoke } = await import('@tauri-apps/api/core');
+      const { invoke } = await import('../desktop/bridge');
       invokeRef = (cmd: string) => invoke<string | null>(cmd);
 
       // Set up event listener FIRST to catch re-emitted events from Rust.
       // Use window-scoped listener so emit_to(label) only reaches THIS window
       // and doesn't replace content in other open windows.
       try {
-        const { getCurrentWebviewWindow } = await import('@tauri-apps/api/webviewWindow');
+        const { getCurrentWebviewWindow } = await import('../desktop/window');
         const currentWindow = getCurrentWebviewWindow();
         const unlisten = await currentWindow.listen<string>('open-file', (event) => {
           if (!cancelled && event.payload !== handledPath) {
@@ -5507,14 +5475,6 @@ const ScreenplayEditor: React.FC = () => {
 
   // ── Drag-and-drop file import ─────────────────────────────────────────
 
-  const hasUnsavedChanges = useCallback((): boolean => {
-    if (!editor || !currentProject || !currentScriptId) return false;
-    const content = buildSaveContent();
-    if (!content) return false;
-    const json = JSON.stringify(content);
-    return json !== lastSavedJsonRef.current && lastSavedJsonRef.current !== '';
-  }, [editor, currentProject, currentScriptId, buildSaveContent]);
-
   const importDroppedFile = useCallback(async (file: File) => {
     if (!editor) return;
     try {
@@ -5533,13 +5493,14 @@ const ScreenplayEditor: React.FC = () => {
       setShowWelcome(false);
       useEditorStore.getState().setImportedSource({ name: file.name, format: imported.formatLabel });
       useBackupStatusStore.getState().noteDocumentOpened();
+      if (urlScriptId) navigate('/', { replace: true });
       for (const w of imported.warnings) console.warn('[Import]', w);
     } catch (err) {
       if (isImportCancelled(err)) return;
       console.error('Failed to import dropped file:', err);
       showToast(tg('editor:toast.importFileFailed', { error: err instanceof Error ? err.message : String(err) }), 'error');
     }
-  }, [editor, setDocumentTitle, setCurrentProject, setCurrentScriptId]);
+  }, [editor, setDocumentTitle, setCurrentProject, setCurrentScriptId, urlScriptId, navigate]);
 
   const handleEditorDragOver = useCallback((e: React.DragEvent) => {
     if (!e.dataTransfer.types.includes('Files')) return;
@@ -5566,13 +5527,8 @@ const ScreenplayEditor: React.FC = () => {
       return;
     }
 
-    if (hasUnsavedChanges()) {
-      setPendingDropFile(file);
-      setDropConfirmOpen(true);
-    } else {
-      importDroppedFile(file);
-    }
-  }, [hasUnsavedChanges, importDroppedFile, tg]);
+    requestDocumentReplacement(() => { void importDroppedFile(file); });
+  }, [importDroppedFile, tg]);
 
   const handleEditorDrop = useCallback((e: React.DragEvent) => {
     // Text dragged inside the script is ProseMirror's; only files are ours.
@@ -5581,41 +5537,6 @@ const ScreenplayEditor: React.FC = () => {
     setDragOverEditor(false);
     acceptDroppedFile(e.dataTransfer.files[0]);
   }, [acceptDroppedFile]);
-
-  const handleDropConfirmSave = useCallback(async () => {
-    // Save current content first, then import
-    if (editor && currentProject && currentScriptId) {
-      const content = buildSaveContent();
-      if (content) {
-        try {
-          await scriptApi.saveScript(currentProject.id, currentScriptId, { content });
-          lastSavedJsonRef.current = JSON.stringify(content);
-        } catch (err) {
-          if (!(err as any)?.handled) {
-            showToast(tg('editor:toast.saveFailed', { error: err instanceof Error ? err.message : String(err) }), 'error');
-          }
-        }
-      }
-    }
-    setDropConfirmOpen(false);
-    if (pendingDropFile) {
-      importDroppedFile(pendingDropFile);
-      setPendingDropFile(null);
-    }
-  }, [editor, currentProject, currentScriptId, buildSaveContent, pendingDropFile, importDroppedFile]);
-
-  const handleDropConfirmDiscard = useCallback(() => {
-    setDropConfirmOpen(false);
-    if (pendingDropFile) {
-      importDroppedFile(pendingDropFile);
-      setPendingDropFile(null);
-    }
-  }, [pendingDropFile, importDroppedFile]);
-
-  const handleDropConfirmCancel = useCallback(() => {
-    setDropConfirmOpen(false);
-    setPendingDropFile(null);
-  }, []);
 
   // ── Files dropped anywhere in the window ──
   // HTML5 on every platform (desktop windows have Tauri's native drag-drop
@@ -6899,23 +6820,6 @@ const ScreenplayEditor: React.FC = () => {
             {tl('drop.title')}
           </div>
         </div>
-      )}
-      {dropConfirmOpen && (
-        <ModalOverlay className="dialog-overlay" onClick={handleDropConfirmCancel}>
-          <div className="dialog-box" onClick={(e) => e.stopPropagation()}>
-            <div className="dialog-header">{tl('drop.unsavedTitle')}</div>
-            <div className="dialog-body">
-              <p style={{ margin: 0, fontSize: 14, color: 'var(--fd-text)' }}>
-                {tl('drop.unsavedBody')}
-              </p>
-            </div>
-            <div className="dialog-actions">
-              <button onClick={handleDropConfirmCancel}>{tl('common:cancel')}</button>
-              <button onClick={handleDropConfirmDiscard}>{tl('drop.discard')}</button>
-              <button className="dialog-primary" onClick={handleDropConfirmSave}>{tl('drop.saveAndOpen')}</button>
-            </div>
-          </div>
-        </ModalOverlay>
       )}
     </div>
   );

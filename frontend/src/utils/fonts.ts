@@ -1,3 +1,4 @@
+import { onlineServicesEnabled } from '../services/onlinePolicy';
 /**
  * The interchangeable Couriers.
  *
@@ -402,7 +403,7 @@ const loadedFonts = new Set<string>();
  * Bundled, system, device and custom faces are already there.
  */
 export function loadFont(entry: FontEntry): void {
-  if (entry.source !== 'google' || loadedFonts.has(entry.name)) return;
+  if (!onlineServicesEnabled() || entry.source !== 'google' || loadedFonts.has(entry.name)) return;
   if (typeof document === 'undefined') return;
   loadedFonts.add(entry.name);
 
@@ -506,7 +507,7 @@ export function fontStack(family: string | null | undefined): string {
 
 export function getFontsByCategory(): Record<string, FontEntry[]> {
   const result: Record<string, FontEntry[]> = {};
-  const all = getAllFonts();
+  const all = getAllFonts().filter((entry) => onlineServicesEnabled() || entry.source !== 'google');
   for (const cat of FONT_CATEGORIES) {
     result[cat] = all.filter((f) => f.category === cat);
   }

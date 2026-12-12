@@ -21,7 +21,7 @@ import { readRevisionState } from './revisionState';
 import { buildExportFootnotePlan } from './exportFootnotes';
 import { normalizePluginData } from './pluginData';
 import { renderPDF } from './pdfExporter';
-import { exportFDX } from './fdxExporter';
+import { exportFDX, type FDXDocumentFont } from './fdxExporter';
 import { serializeOdraft } from './odraftFormat';
 import { sanitizeExportFilename } from './exportFilename';
 import { READING_COPY, recipientWatermark } from './readingCopy';
@@ -35,6 +35,8 @@ export interface SavedExportOptions {
   readingCopy?: boolean;
   /** Laid across every page: whose copy it is. */
   watermark?: string;
+  /** Explicit FDX typeface when exporting a file independently of the editor. */
+  fdxDocumentFont?: FDXDocumentFont;
 }
 
 export interface SavedScriptFile {
@@ -89,7 +91,7 @@ export async function exportSavedScript(
       parsed<TagItem[]>(content._tags, []),
       parsed<BeatInfo[]>(content._beats, []),
       parsed<BeatColumn[]>(content._beatColumns, []),
-      layout, { family: documentFont, size: fontSize }, footnotes,
+      layout, options.fdxDocumentFont ?? { family: documentFont, size: fontSize }, footnotes,
       { mode: revisions.revisionMode, color: revisions.revisionColor, settings: revisions.revisionSettings },
       {
         sceneNumbersVisible,

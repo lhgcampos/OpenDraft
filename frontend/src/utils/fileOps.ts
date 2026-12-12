@@ -1,8 +1,8 @@
 /**
  * Cross-platform file operations.
  *
- * On desktop Tauri: uses native OS dialogs (via @tauri-apps/plugin-dialog)
- * and custom Tauri commands for reading/writing outside the fs scope.
+ * On desktop, uses native file dialogs and scoped filesystem access through
+ * the Electron bridge.
  *
  * On iOS Tauri: uses the native share sheet for export (save dialog doesn't
  * work reliably on iOS), and browser-style file input for import.
@@ -17,7 +17,7 @@ import {
   guardedExternalSave, externalScreenplay, ExternalSaveCancelled,
   recordOwnWrite, ownWriteTime, forgetOwnWrite,
 } from '../services/externalSave';
-import { isTauri, getOS } from '../services/platform';
+import { isNativeApp, getOS } from '../services/platform';
 import { t } from '../i18n';
 import { withTimeout, FILE_TIMEOUT_MS, timedOutMessage } from './withTimeout';
 import { fileFormat, withFileDiagnostics, type FileOperationContext } from '../services/fileDiagnostics';
@@ -29,18 +29,18 @@ interface FileFilter {
 }
 
 /** True when running inside Tauri on iOS. */
-function isIOSTauri(): boolean {
-  return isTauri() && getOS() === 'ios';
+function isNativeIOS(): boolean {
+  return isNativeApp() && getOS() === 'ios';
 }
 
 /** True when running inside Tauri on Android. */
-function isAndroidTauri(): boolean {
-  return isTauri() && getOS() === 'android';
+function isNativeAndroid(): boolean {
+  return isNativeApp() && getOS() === 'android';
 }
 
 /** True when running on a mobile Tauri platform (iOS or Android). */
-function isMobileTauri(): boolean {
-  return isIOSTauri() || isAndroidTauri();
+function isNativeMobile(): boolean {
+  return isNativeIOS() || isNativeAndroid();
 }
 
 /**
@@ -86,13 +86,13 @@ export function contentUriReply(data: unknown): { name: string; bytes: ArrayBuff
 
 /** Android: read a content:// document's display name and bytes. */
 export async function readContentUriBytes(uri: string): Promise<{ name: string; bytes: ArrayBuffer }> {
-  const { invoke } = await import('@tauri-apps/api/core');
+  const { invoke } = await import('../desktop/bridge');
   return contentUriReply(await invoke<unknown>('read_content_uri_bytes', { uri }));
 }
 
 /** Read a file's bytes through the desktop/mobile `read_binary_file` command. */
 export async function readBinaryPath(path: string): Promise<ArrayBuffer> {
-  const { invoke } = await import('@tauri-apps/api/core');
+  const { invoke } = await import('../desktop/bridge');
   return binaryCommandBytes(await invoke<unknown>('read_binary_file', { path }));
 }
 
@@ -122,12 +122,12 @@ export async function saveFile(
 ): Promise<boolean> {
   const context: FileOperationContext = {
     operation: 'export', format: fileFormat(defaultFilename),
-    stage: isMobileTauri() ? 'share' : isTauri() ? 'dialog' : 'download',
+    stage: isNativeMobile() ? 'share' : isNativeApp() ? 'dialog' : 'download',
   };
   const saved = await withFileDiagnostics(context, () => {
-    if (isIOSTauri()) return saveFileIOS(data, defaultFilename, context);
-    if (isAndroidTauri()) return saveFileAndroid(data, defaultFilename, context);
-    if (isTauri()) return saveFileTauri(data, defaultFilename, filters, options, context);
+    if (isNativeIOS()) return saveFileIOS(data, defaultFilename, context);
+    if (isNativeAndroid()) return saveFileAndroid(data, defaultFilename, context);
+    if (isNativeApp()) return saveDesktopFile(data, defaultFilename, filters, options, context);
     return saveFileBrowser(data, defaultFilename);
   });
   // A finished export is when a writer is most likely glad of the app, so it is
@@ -143,15 +143,15 @@ export async function saveFile(
   return saved;
 }
 
-async function saveFileTauri(
+async function saveDesktopFile(
   data: Uint8Array | string,
   defaultFilename: string,
   filters: FileFilter[] | undefined,
   options: { preserveOriginal?: string },
   context: FileOperationContext,
 ): Promise<boolean> {
-  const { save } = await import('@tauri-apps/plugin-dialog');
-  const { invoke } = await import('@tauri-apps/api/core');
+  const { save } = await import('../desktop/dialogs');
+  const { invoke } = await import('../desktop/bridge');
 
   const path = await save({ defaultPath: defaultFilename, filters });
   if (!path) return false;
@@ -174,7 +174,7 @@ async function saveFileTauri(
     await invoke('save_text_to_path', { path, contents: data });
   } else {
     context.command = 'save_binary_to_path';
-    await invoke('save_binary_to_path', { path, contents: Array.from(data) });
+    await invoke('save_binary_to_path', { path, contents: data });
   }
   return true;
 }
@@ -189,7 +189,7 @@ async function saveFileIOS(
   defaultFilename: string,
   context: FileOperationContext,
 ): Promise<boolean> {
-  const { invoke } = await import('@tauri-apps/api/core');
+  const { invoke } = await import('../desktop/bridge');
   if (typeof data === 'string') {
     context.command = 'ios_save_and_share';
     await invoke('ios_save_and_share', { filename: defaultFilename, contents: data });
@@ -213,7 +213,7 @@ async function saveFileAndroid(
   defaultFilename: string,
   context: FileOperationContext,
 ): Promise<boolean> {
-  const { invoke } = await import('@tauri-apps/api/core');
+  const { invoke } = await import('../desktop/bridge');
   if (typeof data === 'string') {
     context.command = 'android_save_and_share';
     await invoke('android_save_and_share', { filename: defaultFilename, contents: data });
@@ -261,7 +261,7 @@ export async function openTextFile(
 ): Promise<{ name: string; content: string } | null> {
   // Android Tauri: use native file picker via JNI (ACTION_OPEN_DOCUMENT).
   // The WebView's <input type="file"> doesn't work reliably on Android.
-  if (isAndroidTauri()) {
+  if (isNativeAndroid()) {
     return openTextFileAndroid();
   }
   // iOS Tauri: use browser-style file input — the Tauri dialog plugin's
@@ -269,20 +269,20 @@ export async function openTextFile(
   // the WebView's <input type="file"> works and gives us a readable copy.
   // Don't pass filters — mobile document pickers only understand MIME types
   // and would hide .fdx/.fountain files.
-  if (isIOSTauri()) {
+  if (isNativeIOS()) {
     return openTextFileBrowser();
   }
-  if (isTauri()) {
-    return openTextFileTauri(filters);
+  if (isNativeApp()) {
+    return openDesktopTextFile(filters);
   }
   return openTextFileBrowser(filters);
 }
 
-async function openTextFileTauri(
+async function openDesktopTextFile(
   filters?: FileFilter[],
 ): Promise<{ name: string; content: string } | null> {
-  const { open } = await import('@tauri-apps/plugin-dialog');
-  const { invoke } = await import('@tauri-apps/api/core');
+  const { open } = await import('../desktop/dialogs');
+  const { invoke } = await import('../desktop/bridge');
 
   const selected = await open({ multiple: false, filters });
   if (!selected) return null;
@@ -326,7 +326,7 @@ function openTextFileBrowser(
  * asynchronously via MainActivity.onActivityResult(), so we poll for it.
  */
 async function openTextFileAndroid(): Promise<{ name: string; content: string; uri: string } | null> {
-  const { invoke } = await import('@tauri-apps/api/core');
+  const { invoke } = await import('../desktop/bridge');
 
   // Launch the native file picker
   await invoke('android_pick_file');
@@ -404,7 +404,7 @@ function waitForAndroidPickResult(
  * text.
  */
 async function pickAndroidFileBytes(): Promise<{ name: string; bytes: ArrayBuffer } | null> {
-  const { invoke } = await import('@tauri-apps/api/core');
+  const { invoke } = await import('../desktop/bridge');
 
   await invoke('android_pick_file');
   const uri = await waitForAndroidPickResult(invoke);
@@ -445,7 +445,7 @@ export async function openTextOrBinaryFile(
 ): Promise<OpenedFile | null> {
   const isBinary = (name: string) => binaryExtensions.includes(extensionOf(name));
 
-  if (isAndroidTauri()) {
+  if (isNativeAndroid()) {
     // Read bytes, not text. The text path decodes as UTF-8, which destroys an
     // archive — .fadein is a zip, and reading it as text is why it could never
     // be imported on Android. Text formats are decoded from the same bytes
@@ -464,9 +464,9 @@ export async function openTextOrBinaryFile(
 
   // iOS passes no filters for the same reason openTextFile() doesn't:
   // mobile document pickers only understand MIME types.
-  if (isTauri() && !isIOSTauri()) {
-    const { open } = await import('@tauri-apps/plugin-dialog');
-    const { invoke } = await import('@tauri-apps/api/core');
+  if (isNativeApp() && !isNativeIOS()) {
+    const { open } = await import('../desktop/dialogs');
+    const { invoke } = await import('../desktop/bridge');
 
     const selected = await open({ multiple: false, filters });
     if (!selected) return null;
@@ -480,7 +480,7 @@ export async function openTextOrBinaryFile(
     return { name, text, bytes: null };
   }
 
-  return openTextOrBinaryFileBrowser(isIOSTauri() ? undefined : filters, isBinary);
+  return openTextOrBinaryFileBrowser(isNativeIOS() ? undefined : filters, isBinary);
 }
 
 function openTextOrBinaryFileBrowser(
@@ -529,7 +529,7 @@ export interface PickedImportFile {
 
 /** Whether a whole folder can be picked: on desktop and in a browser, not on phones and tablets. */
 export function supportsFolderPick(): boolean {
-  return !isAndroidTauri() && !isIOSTauri();
+  return !isNativeAndroid() && !isNativeIOS();
 }
 
 /** Hidden files and folders a folder carries (.DS_Store, .git, ~$ lock files) are not the writer's. */
@@ -575,14 +575,14 @@ async function readPicked(
 export async function pickImportFiles(extensions: string[], folder: boolean): Promise<PickedImportFile[]> {
   const wanted = (name: string) => extensions.includes(extensionOf(name));
 
-  if (isAndroidTauri()) {
+  if (isNativeAndroid()) {
     const picked = await pickAndroidFileBytes();
     return picked ? [picked] : [];
   }
 
-  if (isTauri() && !isIOSTauri()) {
-    const { open } = await import('@tauri-apps/plugin-dialog');
-    const { invoke } = await import('@tauri-apps/api/core');
+  if (isNativeApp() && !isNativeIOS()) {
+    const { open } = await import('../desktop/dialogs');
+    const { invoke } = await import('../desktop/bridge');
     let paths: string[];
     if (folder) {
       const dir = await open({ directory: true, multiple: false });
@@ -612,7 +612,7 @@ export async function pickImportFiles(extensions: string[], folder: boolean): Pr
     input.multiple = true;
     if (folder) input.webkitdirectory = true;
     // iOS greys out everything an extension list names; see openTextOrBinaryFile.
-    else if (!isIOSTauri()) input.accept = extensions.map((e) => `.${e}`).join(',');
+    else if (!isNativeIOS()) input.accept = extensions.map((e) => `.${e}`).join(',');
     input.addEventListener('cancel', () => resolve([]));
     input.onchange = async () => {
       const all = Array.from(input.files || []);
@@ -649,13 +649,13 @@ export const FONT_FILE_EXTENSIONS = ['ttf', 'otf', 'ttc', 'woff', 'woff2'];
  *   web      a file input, filtered.
  */
 export async function pickFontFiles(): Promise<PickedFontFile[]> {
-  if (isAndroidTauri()) {
+  if (isNativeAndroid()) {
     const picked = await pickAndroidFileBytes();
     return picked ? [picked] : [];
   }
 
-  if (isTauri() && !isIOSTauri()) {
-    const { open } = await import('@tauri-apps/plugin-dialog');
+  if (isNativeApp() && !isNativeIOS()) {
+    const { open } = await import('../desktop/dialogs');
     const selected = await open({
       multiple: true,
       filters: [{ name: 'Fonts', extensions: FONT_FILE_EXTENSIONS }],
@@ -670,7 +670,7 @@ export async function pickFontFiles(): Promise<PickedFontFile[]> {
     return out;
   }
 
-  return pickFontFilesBrowser(isIOSTauri());
+  return pickFontFilesBrowser(isNativeIOS());
 }
 
 function pickFontFilesBrowser(unfiltered: boolean): Promise<PickedFontFile[]> {
@@ -748,7 +748,7 @@ const SCREENPLAY_IN_PLACE_FILTERS: FileFilter[] = [
 
 /** True where {@link openDocumentInPlace} can be used — everywhere but the web. */
 export function supportsOpenInPlace(): boolean {
-  return isTauri();
+  return isNativeApp();
 }
 
 /** The picker runs as a separate view controller, so its result is polled. */
@@ -793,8 +793,8 @@ interface PickedFile {
 
 /** The picker, per platform. Returns null when the writer cancelled. */
 async function pickInPlaceDocument(): Promise<PickedFile | null> {
-  if (isAndroidTauri()) {
-    const { invoke } = await import('@tauri-apps/api/core');
+  if (isNativeAndroid()) {
+    const { invoke } = await import('../desktop/bridge');
     await invoke('android_pick_file');
     const uri = await waitForAndroidPickResult(invoke);
     if (!uri) return null;
@@ -805,18 +805,18 @@ async function pickInPlaceDocument(): Promise<PickedFile | null> {
     return { name: result.name, bookmark: uri };
   }
 
-  if (isIOSTauri()) {
-    const { invoke } = await import('@tauri-apps/api/core');
+  if (isNativeIOS()) {
+    const { invoke } = await import('../desktop/bridge');
     await invoke('ios_start_document_pick');
     const picked = await pollForPick(invoke);
     return picked ? { name: picked.name, bookmark: picked.bookmark } : null;
   }
 
-  if (isTauri()) {
+  if (isNativeApp()) {
     // Desktop: the path is the handle, and the native dialog can filter by
     // extension properly, so an unsupported file is hard to pick in the first
     // place — the check still runs, for a path typed by hand.
-    const { open } = await import('@tauri-apps/plugin-dialog');
+    const { open } = await import('../desktop/dialogs');
     const selected = await open({ multiple: false, filters: SCREENPLAY_IN_PLACE_FILTERS });
     if (!selected) return null;
     const path = selected as string;
@@ -831,9 +831,9 @@ async function readInPlaceDocument(
   picked: PickedFile,
   asBytes: boolean,
 ): Promise<InPlaceDocument> {
-  const { invoke } = await import('@tauri-apps/api/core');
+  const { invoke } = await import('../desktop/bridge');
 
-  if (isAndroidTauri()) {
+  if (isNativeAndroid()) {
     const { bytes: buffer } = await readContentUriBytes(picked.bookmark);
     return asBytes
       ? { name: picked.name, text: null, bytes: buffer, bookmark: picked.bookmark }
@@ -845,7 +845,7 @@ async function readInPlaceDocument(
         };
   }
 
-  if (isIOSTauri()) {
+  if (isNativeIOS()) {
     if (asBytes) {
       const data = await invoke<number[]>('ios_read_in_place_bytes', {
         bookmark: picked.bookmark,
@@ -923,7 +923,7 @@ export async function saveDocumentInPlace(
     background?: boolean;
   } = {},
 ): Promise<void> {
-  const { invoke } = await import('@tauri-apps/api/core');
+  const { invoke } = await import('../desktop/bridge');
   const name = options.name ?? bookmark;
   const external = externalScreenplay(name);
   // Back up another application's file before replacing it, except when it
@@ -946,7 +946,7 @@ export async function saveDocumentInPlace(
     operation: 'save-in-place', format: fileFormat(name), stage: 'native-write', command,
   }, () => invoke<void>(command, args));
 
-  if (isAndroidTauri()) {
+  if (isNativeAndroid()) {
     // On Android the bookmark is the content:// URI the picker returned.
     if (bytes) {
       await write('write_content_uri_bytes', { uri: bookmark, contents: bytes, sourceName: name, backup });
@@ -958,7 +958,7 @@ export async function saveDocumentInPlace(
     if (external) recordOwnWrite(bookmark, 0);
     return;
   }
-  if (isIOSTauri()) {
+  if (isNativeIOS()) {
     if (bytes) {
       await write('ios_write_in_place_bytes', { bookmark, contents: bytes, sourceName: name, backup });
     } else {
@@ -967,7 +967,7 @@ export async function saveDocumentInPlace(
     if (external) recordOwnWrite(bookmark, 0);
     return;
   }
-  if (!isTauri()) {
+  if (!isNativeApp()) {
     throw new Error(t('messages:file.saveBrowser'));
   }
 
@@ -1001,11 +1001,11 @@ export async function saveDocumentInPlace(
  */
 async function holdsOwnLastWrite(
   bookmark: string,
-  invoke: typeof import('@tauri-apps/api/core').invoke,
+  invoke: typeof import('../desktop/bridge').invoke,
 ): Promise<boolean> {
   const recorded = ownWriteTime(bookmark);
   if (recorded === undefined) return false;
-  if (isMobileTauri()) return true;
+  if (isNativeMobile()) return true;
   try {
     const stat = await invoke<{ exists: boolean; modified_ms: number }>('stat_path', { path: bookmark });
     return stat.exists && stat.modified_ms === recorded;
@@ -1029,11 +1029,11 @@ export async function openBinaryFile(
 ): Promise<{ name: string; content: ArrayBuffer } | null> {
   // Android: native picker doesn't support binary reads yet — fall through
   // to browser-style input which handles ArrayBuffer natively.
-  if (isMobileTauri()) {
+  if (isNativeMobile()) {
     return openBinaryFileBrowser();
   }
-  if (isTauri()) {
-    return openBinaryFileTauri(filters);
+  if (isNativeApp()) {
+    return openDesktopBinaryFile(filters);
   }
   return openBinaryFileBrowser(filters);
 }
@@ -1048,17 +1048,17 @@ export async function openBinaryFile(
 export async function openFileBytes(
   filters?: FileFilter[],
 ): Promise<{ name: string; content: ArrayBuffer } | null> {
-  if (isAndroidTauri()) {
+  if (isNativeAndroid()) {
     const picked = await pickAndroidFileBytes();
     return picked ? { name: picked.name, content: picked.bytes } : null;
   }
   return openBinaryFile(filters);
 }
 
-async function openBinaryFileTauri(
+async function openDesktopBinaryFile(
   filters?: FileFilter[],
 ): Promise<{ name: string; content: ArrayBuffer } | null> {
-  const { open } = await import('@tauri-apps/plugin-dialog');
+  const { open } = await import('../desktop/dialogs');
 
   const selected = await open({ multiple: false, filters });
   if (!selected) return null;

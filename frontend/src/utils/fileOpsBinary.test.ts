@@ -26,13 +26,13 @@ const fake = vi.hoisted(() => ({
 }));
 
 vi.mock('../services/platform', () => ({
-  isTauri: () => true,
+  isNativeApp: () => true,
   getOS: () => fake.os,
 }));
-vi.mock('@tauri-apps/plugin-dialog', () => ({
+vi.mock('../desktop/dialogs', () => ({
   open: async () => fake.dialogPath,
 }));
-vi.mock('@tauri-apps/api/core', () => ({
+vi.mock('../desktop/bridge', async (importOriginal) => ({ ...(await importOriginal<typeof import('../desktop/bridge')>()),
   invoke: async (command: string) => {
     fake.commands.push(command);
     if (command === 'read_binary_file') return fake.reply;

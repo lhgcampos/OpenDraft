@@ -8,8 +8,8 @@ COPY frontend/ ./
 # Frontend tests check the collab server's code too (suggestionGuard.test.ts
 # imports ../../../collab-server/src), and `tsc -b` type-checks them.
 COPY collab-server/src/ /collab-server/src/
-# The app version comes from tauri.conf.json (services/appVersion.ts).
-COPY src-tauri/tauri.conf.json /src-tauri/tauri.conf.json
+# The Electron and web builds share their version.
+COPY package.json /package.json
 RUN npm run build
 
 # ── Stage 2: Python backend ──

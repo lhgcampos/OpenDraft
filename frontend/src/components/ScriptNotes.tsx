@@ -1,3 +1,4 @@
+import { onlineServicesEnabled } from '../services/onlinePolicy';
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { ModalOverlay } from './ModalOverlay';
 import { useTranslation } from 'react-i18next';
@@ -14,7 +15,7 @@ import {
 import { useAssetStore, type Asset } from '../stores/assetStore';
 import { useProjectStore } from '../stores/projectStore';
 import { api } from '../services/api';
-import { isTauri, openExternal } from '../services/platform';
+import { isNativeApp, openExternal } from '../services/platform';
 import { FaCrosshairs, FaTrash } from 'react-icons/fa';
 import {
   removeScriptNoteMarks,
@@ -118,7 +119,7 @@ const NoteContentDisplay: React.FC<{
     const line = lines[i].trim();
 
     // Image URL on its own line
-    if (isImageUrl(line) && /^https?:\/\//.test(line)) {
+    if (onlineServicesEnabled() && isImageUrl(line) && /^https?:\/\//.test(line)) {
       elements.push(
         <div key={i} className="note-media-embed">
           <img src={line} alt="" loading="lazy" />
@@ -131,7 +132,7 @@ const NoteContentDisplay: React.FC<{
     if (isVideoUrl(line) && /^https?:\/\//.test(line)) {
       const embedUrl = toEmbedUrl(line);
       if (embedUrl) {
-        if (isTauri()) {
+        if (isNativeApp()) {
           // In Tauri, YouTube/Vimeo iframes don't work (origin restriction).
           // Show as a clickable link that opens in the default browser.
           elements.push(
@@ -293,7 +294,7 @@ const ScriptNotes: React.FC<ScriptNotesProps> = ({ editor, style }) => {
   const [invitedNames, setInvitedNames] = useState<string[]>([]);
   useEffect(() => {
     setInvitedNames([]);
-    if (!scriptNotesOpen || !signedIn || !projectId || !currentScriptId) return;
+    if (!onlineServicesEnabled() || !scriptNotesOpen || !signedIn || !projectId || !currentScriptId) return;
     let cancelled = false;
     api.listCollabSessions(projectId, currentScriptId)
       .then((sessions) => {

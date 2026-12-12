@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { registerModal } from '../utils/modalAccessibility';
 import { useTranslation } from 'react-i18next';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '../desktop/bridge';
 import { saveFile } from '../utils/fileOps';
 import { formatDateTime } from '../i18n/format';
 interface Entry {
@@ -32,11 +32,11 @@ export default function SourceBackupRecovery({ onClose }: { onClose(): void }) {
     setBusy(true);
     setError('');
     try {
-      const bytes = await invoke<number[]>('read_source_backup', {
+      const bytes = await invoke<Uint8Array>('read_source_backup', {
         name: entry.name,
       });
       const originalName = entry.originalName || entry.name.replace(/^\d+-\d+-/, '');
-      await saveFile(new Uint8Array(bytes), originalName, undefined, { countsAsExport: false });
+      await saveFile(bytes, originalName, undefined, { countsAsExport: false });
     } catch (e) {
       setError(String(e));
     } finally {

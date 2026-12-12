@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => [{ label: 'main', title: 'Script' }, { label: 'main-2', title: 'Other' }, { label: 'panel-main-navigator-1', title: 'Navigator' }]) }));
+vi.mock('../desktop/bridge', async (importOriginal) => ({ ...(await importOriginal<typeof import('../desktop/bridge')>()), invoke: vi.fn(async () => [{ label: 'main', title: 'Script' }, { label: 'main-2', title: 'Other' }, { label: 'panel-main-navigator-1', title: 'Navigator' }]) }));
 import { claimOpenDocument, findWindowWithDocument, markDocumentShowing, scriptOpenAnywhere } from './openDocuments';
 const key = 'opendraft:open-documents';
-function windowLabel(label: string) { vi.stubGlobal('window', { __TAURI_INTERNALS__: { metadata: { currentWindow: { label } } } }); }
+function windowLabel(label: string) { vi.stubGlobal('window', { openDraftDesktop: { label } }); }
 beforeEach(() => localStorage.removeItem(key));
 afterEach(() => { vi.unstubAllGlobals(); localStorage.removeItem(key); });
 it('never lets a panel claim a second copy of its owner document', () => {

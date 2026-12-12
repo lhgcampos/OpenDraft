@@ -10,7 +10,7 @@
 import React, { useEffect, useState } from 'react';
 import { ModalOverlay } from './ModalOverlay';
 import { Trans, useTranslation } from 'react-i18next';
-import { isDesktopTauri } from '../services/platform';
+import { isDesktopApp } from '../services/platform';
 
 const DISMISS_KEY = 'opendraft.oneDriveWarning.dismissed';
 
@@ -20,7 +20,7 @@ const OneDriveWarningDialog: React.FC = () => {
   const [path, setPath] = useState<string>('');
 
   useEffect(() => {
-    if (!isDesktopTauri()) return;
+    if (!isDesktopApp()) return;
     if (typeof navigator === 'undefined' || !/Windows/i.test(navigator.userAgent)) return;
     if (localStorage.getItem(DISMISS_KEY) === '1') return;
 

@@ -5,7 +5,7 @@ const MAC_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.
 
 function device(userAgent: string, maxTouchPoints: number, app: boolean) {
   vi.stubGlobal('navigator', { userAgent, maxTouchPoints });
-  vi.stubGlobal('window', app ? { __TAURI_INTERNALS__: {} } : {});
+  vi.stubGlobal('window', app ? { openDraftDesktop: {} } : {});
 }
 
 afterEach(() => { vi.unstubAllGlobals(); });

@@ -1,3 +1,4 @@
+import { onlineServicesEnabled } from '../services/onlinePolicy';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { normalizePluginData } from '../utils/pluginData';
 import { usePluginDataStore } from '../stores/pluginDataStore';
@@ -60,7 +61,7 @@ import ProjectRenameDialog from './ProjectRenameDialog';
 import { scriptOpenAnywhere } from '../services/openDocuments';
 import ProjectStorageDialog from './ProjectStorageDialog';
 import DeleteEmptyProjectDialog from './DeleteEmptyProjectDialog';
-import { isDesktopTauri, isWeb } from '../services/platform';
+import { isDesktopApp, isWeb } from '../services/platform';
 import { useLinkedFileStore, type LinkedFileState } from '../stores/linkedFileStore';
 import Select from './Select';
 
@@ -669,7 +670,7 @@ const ProjectView: React.FC = () => {
   );
   // Scripts saved to files on disk (issue #135): script id → file path.
   // Desktop and local projects only; a cloud project has no files here.
-  const canLinkFiles = isDesktopTauri() && !isCloud;
+  const canLinkFiles = isDesktopApp() && !isCloud;
   const [fileLinks, setFileLinks] = useState<Record<string, string>>({});
   const fileStates = useLinkedFileStore((s) => s.byScript);
   // A project someone shared with you: the owner's settings stay theirs, and
@@ -811,12 +812,12 @@ const ProjectView: React.FC = () => {
         return;
       }
       const script = scripts.find((s) => s.id === scriptId);
-      const { save } = await import('@tauri-apps/plugin-dialog');
+      const { save } = await import('../desktop/dialogs');
       const { linkedFileName } = await import('../utils/linkedFileFormat');
       const format = lf.projectFileFormat(project);
       let dir = projectFolder;
       if (!dir) {
-        const { documentDir } = await import('@tauri-apps/api/path');
+        const { documentDir } = await import('../desktop/paths');
         dir = await documentDir();
       }
       const picked = await save({
@@ -1258,7 +1259,7 @@ const ProjectView: React.FC = () => {
 
   // This project's commands at the end of File, the same as the header's buttons.
   const projectFileItems: MenuItem[] = [
-    ...(!sharedProject ? [{
+    ...(!sharedProject && onlineServicesEnabled() ? [{
       icon: <FaLink />,
       label: translate('menu:file.importFromLink'),
       action: () => setBatchImport({ files: [], links: true }),

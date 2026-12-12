@@ -5,13 +5,13 @@ const fake = vi.hoisted(() => ({
   error: null as unknown, failCommand: 'save_text_to_path',
 }));
 vi.mock('./platform', () => ({
-  isTauri: () => fake.native, getOS: () => fake.os,
-  isDesktopTauri: () => fake.native && !['ios', 'android'].includes(fake.os),
+  isNativeApp: () => fake.native, getOS: () => fake.os,
+  isDesktopApp: () => fake.native && !['ios', 'android'].includes(fake.os),
 }));
-vi.mock('@tauri-apps/plugin-dialog', () => ({ save: async () => fake.destination }));
-vi.mock('@tauri-apps/api/app', () => ({ getVersion: async () => '9.8.7' }));
-vi.mock('@tauri-apps/api/path', () => ({ appDataDir: async () => '/application-data' }));
-vi.mock('@tauri-apps/api/core', () => ({
+vi.mock('../desktop/dialogs', () => ({ save: async () => fake.destination }));
+vi.mock('../desktop/app', () => ({ getVersion: async () => '9.8.7' }));
+vi.mock('../desktop/paths', () => ({ appDataDir: async () => '/application-data' }));
+vi.mock('../desktop/bridge', async (importOriginal) => ({ ...(await importOriginal<typeof import('../desktop/bridge')>()),
   invoke: async (command: string) => {
     if (fake.error && command === fake.failCommand) throw fake.error;
     if (command === 'stat_path') return { exists: true, modified_ms: 1 };

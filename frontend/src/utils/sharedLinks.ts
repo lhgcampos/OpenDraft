@@ -16,7 +16,7 @@
 import JSZip from 'jszip';
 import { getApiBase } from '../config';
 import { authedFetch } from '../services/authedFetch';
-import { isTauri, platformFetch } from '../services/platform';
+import { isNativeApp, platformFetch } from '../services/platform';
 import { isHiddenName, type PickedImportFile } from './fileOps';
 import { extensionOf } from './importScreenplay';
 import { t } from '../i18n';
@@ -182,7 +182,7 @@ export async function zipFolderFiles(bytes: ArrayBuffer, extensions: string[], m
 
 async function fetchDownload(url: string): Promise<Response> {
   try {
-    if (isTauri()) return await platformFetch(url, { headers: { Accept: 'application/octet-stream' } });
+    if (isNativeApp()) return await platformFetch(url, { headers: { Accept: 'application/octet-stream' } });
     return await authedFetch(`${getApiBase()}/import/link`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -201,7 +201,7 @@ const SERVER_CODES: Record<string, LinkFailure> = {
 
 async function failureOf(res: Response): Promise<LinkImportError> {
   if (res.status === 401) return new LinkImportError('signIn');
-  if (!isTauri()) {
+  if (!isNativeApp()) {
     const body = await res.json().catch(() => null) as { detail?: { error?: string; limit_mb?: number } } | null;
     const code = SERVER_CODES[body?.detail?.error ?? ''];
     if (code) return new LinkImportError(code, body?.detail?.limit_mb);
@@ -227,7 +227,7 @@ export async function downloadShareLink(link: ShareLink, extensions: string[]): 
   }
   // The apps download it themselves, so they keep to their own limit; on the
   // web the server keeps to the one its administrator set (LINK_IMPORT_MAX_MB).
-  if (isTauri() && bytes.byteLength > MAX_LINK_MB * MB) throw new LinkImportError('tooLarge');
+  if (isNativeApp() && bytes.byteLength > MAX_LINK_MB * MB) throw new LinkImportError('tooLarge');
   const name = downloadName(res.headers.get('Content-Disposition'), type, link.name);
   // A ZIP is a folder's files, a Dropbox folder's or one a writer zipped to share.
   if (link.folder || /\.zip$/i.test(name)) return zipFolderFiles(bytes, extensions);

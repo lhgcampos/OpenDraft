@@ -38,19 +38,12 @@ class MemoryStorage implements Storage {
   }
 }
 
-if (typeof globalThis.localStorage === 'undefined') {
-  Object.defineProperty(globalThis, 'localStorage', {
-    value: new MemoryStorage(),
-    configurable: true,
-  });
-}
-
-if (typeof globalThis.sessionStorage === 'undefined') {
-  Object.defineProperty(globalThis, 'sessionStorage', {
-    value: new MemoryStorage(),
-    configurable: true,
-  });
-}
+// Node's experimental web storage can have no backing file or expose methods
+// that cannot be stubbed. Give each test worker its own predictable storage.
+Object.defineProperties(globalThis, {
+  localStorage: { value: new MemoryStorage(), configurable: true },
+  sessionStorage: { value: new MemoryStorage(), configurable: true },
+});
 
 /**
  * `navigator` became a Node global in 21. CI runs Node 20, where it is absent —
@@ -68,10 +61,8 @@ if (typeof globalThis.navigator === 'undefined') {
 }
 
 /**
- * `config.ts` reads `window.__TAURI_INTERNALS__` and `window.location.origin`
- * at module scope to decide the API base URL. Exporters reach it transitively
- * via `imageAsset`. A plain (non-Tauri) origin is the right shape for tests —
- * nothing under test makes a network call.
+ * Use a browser origin by default. Desktop tests add the preload bridge
+ * themselves and network tests stub their transport.
  */
 if (typeof globalThis.window === 'undefined') {
   Object.defineProperty(globalThis, 'window', {

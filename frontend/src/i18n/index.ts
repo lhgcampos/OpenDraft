@@ -12,6 +12,7 @@
  */
 import i18next from 'i18next';
 import { initReactI18next } from 'react-i18next';
+import { desktopBridge, invoke } from '../desktop/bridge';
 import { resources, NAMESPACES } from './resources';
 import {
   DEFAULT_LANGUAGE,
@@ -115,16 +116,10 @@ export async function initI18n(): Promise<void> {
   await switchTo(wanted);
 }
 
-/**
- * The macOS menu bar is native, so only Rust can word it. Tell it the language.
- * Desktop app only; a failure is logged and changes nothing the writer can see
- * beyond three menu titles staying as they were.
- */
+/** Apply the interface language to the native macOS menu. */
 async function syncNativeMenu(code: LanguageCode): Promise<void> {
   try {
-    const { isDesktopTauri } = await import('../services/platform');
-    if (!isDesktopTauri()) return;
-    const { invoke } = await import('@tauri-apps/api/core');
+    if (desktopBridge()?.platform !== 'darwin') return;
     await invoke('set_native_menu_language', { lang: code });
   } catch (err) {
     console.warn('[i18n] could not set the native menu language', err);

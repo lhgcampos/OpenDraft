@@ -16,7 +16,7 @@ import { useEffect, useRef } from 'react';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useBackupStatusStore, describeBackupError, BACKUP_FAILURE_LIMIT } from '../stores/backupStatusStore';
 import { writeSnapshot, backupsSupported } from '../services/backupService';
-import { isMobileTauri } from '../services/platform';
+import { isNativeMobile } from '../services/platform';
 import { docHasAnyText } from '../utils/docText';
 import { showToast } from '../components/Toast';
 import { t } from '../i18n';
@@ -157,7 +157,7 @@ export function useBackupScheduler(opts: BackupSchedulerOptions): void {
     const backupOnLeave = () => {
       if (document.visibilityState === 'hidden') void tick();
     };
-    const watchesBackground = isMobileTauri();
+    const watchesBackground = isNativeMobile();
     if (watchesBackground) {
       document.addEventListener('visibilitychange', backupOnLeave);
     }

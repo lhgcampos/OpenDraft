@@ -45,7 +45,7 @@ vi.mock('../stores/settingsStore', () => ({
   useSettingsStore: { getState: () => mocks.settings, subscribe: vi.fn() },
 }));
 vi.mock('../stores/storageStatusStore', () => ({ useStorageStatusStore: { getState: () => ({ mode: 'sqlite' }) } }));
-vi.mock('./platform', () => ({ isTauri: () => true }));
+vi.mock('./platform', () => ({ isNativeApp: () => true }));
 vi.mock('./offlineCloud', () => ({
   scopeForCloud: () => ({ key: mocks.scopeKey, base: 'https://cloud.example.invalid', isCurrent: () => true }),
 }));

@@ -90,7 +90,7 @@ const invoke = vi.fn(async (cmd: string, args: Record<string, unknown> = {}) => 
   }
 });
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: (cmd: string, args?: Record<string, unknown>) => invoke(cmd, args) }));
+vi.mock('../desktop/bridge', async (importOriginal) => ({ ...(await importOriginal<typeof import('../desktop/bridge')>()), invoke: (cmd: string, args?: Record<string, unknown>) => invoke(cmd, args) }));
 
 // ── Fake SQLite: only the two tables the service owns ───────────────────────
 
@@ -204,7 +204,7 @@ vi.mock('./api', async (importOriginal) => ({ ...(await importOriginal<object>()
 // The desktop app: the overwrite review writes through utils/fileOps, which
 // asks the same question.
 vi.mock('./platform', async (importOriginal) => ({
-  ...(await importOriginal<object>()), isDesktopTauri: () => true, isTauri: () => true, getOS: () => 'macos',
+  ...(await importOriginal<object>()), isDesktopApp: () => true, isNativeApp: () => true, getOS: () => 'macos',
 }));
 
 const lf = await import('./linkedFiles');

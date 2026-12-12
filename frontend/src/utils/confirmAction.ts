@@ -7,12 +7,12 @@
  * `window.confirm`, which works there.
  */
 import { t } from '../i18n';
-import { isTauri } from '../services/platform';
+import { isNativeApp } from '../services/platform';
 
 export async function confirmAction(message: string): Promise<boolean> {
-  if (!isTauri()) return window.confirm(message);
+  if (!isNativeApp()) return window.confirm(message);
   try {
-    const { confirm } = await import('@tauri-apps/plugin-dialog');
+    const { confirm } = await import('../desktop/dialogs');
     return await confirm(message, {
       title: 'OpenDraft', // i18n-ignore: product name.
       kind: 'warning',

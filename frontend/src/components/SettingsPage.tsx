@@ -1,3 +1,4 @@
+import { onlineServicesEnabled } from '../services/onlinePolicy';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -20,7 +21,7 @@ import { isMacPlatform } from '../utils/shortcuts';
 import ShortcutField from './ShortcutField';
 import MacroSettingsSection from './MacroSettingsSection';
 import SmartTypeSettingsSection from './SmartTypeSettingsSection';
-import { printRoute, isTauri as isTauriApp } from '../services/platform';
+import { printRoute, isNativeApp } from '../services/platform';
 import Select from './Select';
 import { t as translate } from '../i18n';
 import { useLanguage } from '../i18n/useLanguage';
@@ -91,6 +92,7 @@ const SettingsPage: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const pane = paneFromHash(location.hash);
+  const online = onlineServicesEnabled();
   const addOns = useAddOns();
   const [search, setSearch] = useState('');
   const paneRef = useRef<HTMLDivElement>(null);
@@ -192,10 +194,10 @@ const SettingsPage: React.FC = () => {
 
   // Load server config when URL is saved
   useEffect(() => {
-    if (collabServerUrl) {
+    if (online && collabServerUrl) {
       collabAuthApi.getServerConfig().then(setServerConfig).catch(() => setServerConfig(null));
     }
-  }, [collabServerUrl]);
+  }, [collabServerUrl, online]);
 
   const isLoggedIn = Boolean(collabAuth.accessToken && collabAuth.user);
 
@@ -227,8 +229,8 @@ const SettingsPage: React.FC = () => {
   // Demo flag comes from the backend's DEMO_MODE env var (see /api/demo-info).
   const [isDemoServer, setIsDemoServer] = useState<boolean>(isDemoMode());
   useEffect(() => {
-    initDemoInfo().then((info) => setIsDemoServer(Boolean(info.demo))).catch(() => {});
-  }, []);
+    if (online) initDemoInfo().then((info) => setIsDemoServer(Boolean(info.demo))).catch(() => {});
+  }, [online]);
 
   // ── URL handlers ──
 
@@ -692,7 +694,10 @@ const SettingsPage: React.FC = () => {
     advanced: [t('collabServer.title'), t('collabServer.serverUrl'), t('cloud.title'), t('cloud.apiUrl')],
   };
   // Add-ons is listed only when one is installed; its pane would be empty otherwise.
-  const visiblePanes = PANES.filter((p) => p !== 'addons' || addOns.length > 0);
+  const visiblePanes = PANES.filter((p) => {
+    if (p === 'account' || p === 'advanced') return online;
+    return p !== 'addons' || addOns.length > 0;
+  });
   const current: Pane = visiblePanes.includes(pane) ? pane : 'general';
   const query = search.trim().toLocaleLowerCase();
   const listedPanes = query
@@ -860,7 +865,7 @@ const SettingsPage: React.FC = () => {
               <BackupSettingsSection />
 
       {/* ── Syncing with the cloud: two-sided changes (docs/cloud-sync-merge.md) ── */}
-              <section className="settings-section">
+              {online && <section className="settings-section">
                 <h3 className="settings-section-title">{t('cloudSync.title')}</h3>
                 <p className="settings-section-desc">
                   {t('cloudSync.description')}
@@ -879,7 +884,7 @@ const SettingsPage: React.FC = () => {
                     {t('cloudSync.autoMergeHint')}
                   </div>
                 </div>
-              </section>
+              </section>}
             </>
           )}
 
@@ -891,9 +896,9 @@ const SettingsPage: React.FC = () => {
               <section className="settings-section">
                 <h3 className="settings-section-title">{t('tableRead.title')}</h3>
                 <p className="settings-section-desc">
-                  {isTauriApp() ? t('tableRead.descriptionDevice') : t('tableRead.descriptionComputer')}
+                  {isNativeApp() ? t('tableRead.descriptionDevice') : t('tableRead.descriptionComputer')}
                 </p>
-                <VoiceProviderSettings />
+                {online && <VoiceProviderSettings />}
               </section>
             </>
           )}

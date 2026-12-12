@@ -1,3 +1,4 @@
+import { onlineServicesEnabled } from '../services/onlinePolicy';
 /**
  * Writing something other than Latin into an exported PDF.
  *
@@ -893,6 +894,7 @@ async function fetchFont(
     }
   }
 
+  if (!onlineServicesEnabled() && /^https?:/i.test(url)) return null;
   try {
     const response = await fetch(url);
     if (!response.ok) return null;

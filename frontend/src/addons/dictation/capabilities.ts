@@ -1,4 +1,4 @@
-import { getOS, hidesOtherMobilePlatforms, isTauri } from '../../services/platform';
+import { getOS, hidesOtherMobilePlatforms, isNativeApp } from '../../services/platform';
 import { browserRecognitionConstructor } from './services/recognition';
 import type { Engine } from './settings';
 import { t } from '../../i18n';
@@ -23,7 +23,7 @@ export function enginePrivacy(engine: Engine): string {
   }
 }
 export function localCaptureProblem(): string | null {
-  if (typeof window !== 'undefined' && isTauri() && getOS() === 'linux')
+  if (typeof window !== 'undefined' && isNativeApp() && getOS() === 'linux')
     return t('addons:dictation.problem.linux');
   if (
     typeof navigator === 'undefined' ||
@@ -34,7 +34,7 @@ export function localCaptureProblem(): string | null {
   return null;
 }
 export function availableEngines(): Engine[] {
-  const native = typeof window !== 'undefined' && isTauri();
+  const native = typeof window !== 'undefined' && isNativeApp();
   const os = typeof navigator !== 'undefined' ? getOS() : 'unknown';
   if (native && os === 'android') return ['device'];
   const engines: Engine[] = [];

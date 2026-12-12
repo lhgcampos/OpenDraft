@@ -28,9 +28,9 @@ import {
   remove,
   exists,
   BaseDirectory,
-} from '@tauri-apps/plugin-fs';
-import { convertFileSrc } from '@tauri-apps/api/core';
-import { appDataDir } from '@tauri-apps/api/path';
+} from '../desktop/files';
+import { convertFileSrc } from '../desktop/bridge';
+import { appDataDir } from '../desktop/paths';
 import type {
   ProjectInfo,
   ProjectProperties,
@@ -259,7 +259,7 @@ async function migrateFromLegacyLocalStorage(): Promise<void> {
 
 export async function createFileFallbackStorage() {
   console.warn(
-    '%c[OpenDraft] Using file-based fallback storage — Tauri SQLite unavailable',
+    '%c[OpenDraft] Using file-based fallback storage — desktop SQLite unavailable',
     'color: #ff9f43; font-weight: bold',
   );
 
@@ -620,13 +620,7 @@ export async function createFileFallbackStorage() {
     },
 
     fetchLinkPreview: async (url: string): Promise<LinkPreview> => {
-      // Best-effort: defer to the Rust command if available.
-      try {
-        const { invoke } = await import('@tauri-apps/api/core');
-        return await invoke<LinkPreview>('fetch_link_preview', { url });
-      } catch {
-        return { url, title: '', description: '', image: '', site_name: '' };
-      }
+      return { url, title: '', description: '', image: '', site_name: '' };
     },
 
     // ── Locations ─────────────────────────────────────────────────────

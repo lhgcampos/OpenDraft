@@ -12,7 +12,7 @@ import {
   AI_PROVIDERS, ELEVENLABS_MODELS, GEMINI_MODELS, OPENAI_MODELS,
   isAiProviderConfigured, providerIsRemote, useVoiceSettingsStore, type AiProviderId,
 } from '../stores/voiceSettingsStore';
-import { isTauri, openExternal } from '../services/platform';
+import { isNativeApp, openExternal } from '../services/platform';
 import { aiEngine, availableEngineKinds, selectedEngineKind } from '../services/tts/engines';
 import { primeAudioPlayback } from '../services/tts/aiEngine';
 import { resetEngine } from '../services/tts/player';
@@ -43,7 +43,7 @@ const VoiceProviderSettings: React.FC<{ autoFocus?: boolean }> = ({ autoFocus })
   const [showKey, setShowKey] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
-  const inApp = isTauri();
+  const inApp = isNativeApp();
   const provider = AI_PROVIDERS.find((p) => p.id === s.aiProvider);
   const configured = isAiProviderConfigured(s);
   const offersSystem = availableEngineKinds().includes('system');

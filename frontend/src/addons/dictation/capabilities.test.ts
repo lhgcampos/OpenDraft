@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { getOS, hidesOtherMobilePlatforms, isTauri } from '../../services/platform';
+import { getOS, hidesOtherMobilePlatforms, isNativeApp } from '../../services/platform';
 import { availableEngines, enginePrivacy, localCaptureProblem } from './capabilities';
-vi.mock('../../services/platform', () => ({ getOS: vi.fn(), isTauri: vi.fn(), hidesOtherMobilePlatforms: vi.fn() }));
+vi.mock('../../services/platform', () => ({ getOS: vi.fn(), isNativeApp: vi.fn(), hidesOtherMobilePlatforms: vi.fn() }));
 beforeEach(() => {
-  vi.mocked(isTauri).mockReturnValue(false);
+  vi.mocked(isNativeApp).mockReturnValue(false);
   vi.mocked(getOS).mockReturnValue('macos');
   vi.mocked(hidesOtherMobilePlatforms).mockReturnValue(false);
   vi.stubGlobal('window', { SpeechRecognition: class {} });
@@ -20,19 +20,19 @@ it('offers local first where capture is supported', () => {
   expect(availableEngines()).toEqual(['local', 'browser']);
 });
 it('offers only device recognition on Android even if web APIs exist', () => {
-  vi.mocked(isTauri).mockReturnValue(true);
+  vi.mocked(isNativeApp).mockReturnValue(true);
   vi.mocked(getOS).mockReturnValue('android');
   expect(availableEngines()).toEqual(['device']);
 });
 it('omits Linux WebKit capture and explains the unsupported desktop build', () => {
-  vi.mocked(isTauri).mockReturnValue(true);
+  vi.mocked(isNativeApp).mockReturnValue(true);
   vi.mocked(getOS).mockReturnValue('linux');
   vi.stubGlobal('window', {});
   expect(availableEngines()).toEqual([]);
   expect(localCaptureProblem()).toMatch(/Linux desktop build/);
 });
 it('offers native iOS recognition and omits unavailable browser engines', () => {
-  vi.mocked(isTauri).mockReturnValue(true);
+  vi.mocked(isNativeApp).mockReturnValue(true);
   vi.mocked(getOS).mockReturnValue('ios');
   vi.stubGlobal('window', {});
   expect(availableEngines()).toEqual(['local', 'device']);
@@ -41,7 +41,7 @@ it('offers native iOS recognition and omits unavailable browser engines', () => 
 it.each(['macos', 'windows', 'linux'] as const)(
   'does not offer browser recognition inside the %s app even when the constructor exists',
   (os) => {
-    vi.mocked(isTauri).mockReturnValue(true);
+    vi.mocked(isNativeApp).mockReturnValue(true);
     vi.mocked(getOS).mockReturnValue(os);
     expect(availableEngines()).not.toContain('browser');
     expect(availableEngines()).toEqual(os === 'linux' ? [] : ['local']);
@@ -49,7 +49,7 @@ it.each(['macos', 'windows', 'linux'] as const)(
 );
 
 it('uses the native iOS engine instead of a webview speech constructor', () => {
-  vi.mocked(isTauri).mockReturnValue(true);
+  vi.mocked(isNativeApp).mockReturnValue(true);
   vi.mocked(getOS).mockReturnValue('ios');
   expect(availableEngines()).toEqual(['local', 'device']);
 });

@@ -1,3 +1,4 @@
+import { onlineServicesEnabled } from '../onlinePolicy';
 /**
  * The voices installed on the writer's machine, through the web view's own
  * speech synthesis (`window.speechSynthesis`).
@@ -87,7 +88,8 @@ export class WebSpeechEngine implements TtsEngine {
   private live: SpeechSynthesisUtterance | null = null;
 
   async listVoices(): Promise<VoiceInfo[]> {
-    this.voices = await loadVoices();
+    const installed = await loadVoices();
+    this.voices = onlineServicesEnabled() ? installed : installed.filter((voice) => voice.localService);
     const seen = new Set<string>();
     const out: VoiceInfo[] = [];
     // The platform default first: it is the voice the writer chose for their
@@ -119,9 +121,10 @@ export class WebSpeechEngine implements TtsEngine {
 
   async speak(text: string, opts: SpeakOptions): Promise<void> {
     if (!hasWebSpeech()) throw new Error('Speech synthesis is not available in this window.');
-    if (!this.voices.length) this.voices = await loadVoices();
+    if (!this.voices.length) await this.listVoices();
     const synth = window.speechSynthesis;
-    const voice = this.findVoice(opts.voiceId);
+    const voice = this.findVoice(opts.voiceId) ?? (!onlineServicesEnabled() ? this.voices[0] : null);
+    if (!voice && !onlineServicesEnabled()) throw new Error('No system voices are installed.');
     const chunks = chunkText(text);
     let started = false;
 

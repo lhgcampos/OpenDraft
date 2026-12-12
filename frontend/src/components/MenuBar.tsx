@@ -1,10 +1,11 @@
+import { onlineServicesEnabled } from '../services/onlinePolicy';
 import ElementNumberDialog from './ElementNumberDialog';
 import { usePluginDataStore } from '../stores/pluginDataStore';
 import { mapElementNumberTarget, type ElementNumberTarget } from '../editor/elementNumberTarget';
 import { collectNumberedElements, elementNumberAt, elementNumbersPluginKey } from '../editor/extensions/ElementNumbers';
 import SourceBackupRecovery from './SourceBackupRecovery';
 import NotOnApple from './NotOnApple';
-import { isTauri as isNativeApp, getOS as nativeOS } from '../services/platform';
+import { isNativeApp } from '../services/platform';
 import { ExternalSaveCancelled, externalScreenplay } from '../services/externalSave';
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useId } from 'react';
 import { ModalOverlay } from './ModalOverlay';
@@ -30,7 +31,7 @@ import { insertMacro } from './macroActions';
 import { addScriptNoteAtSelection } from '../utils/addScriptNote';
 import { FOCUS_MODE_SHORTCUT } from '../editor/extensions/FocusMode';
 import { showToast } from './Toast';
-import { APP_COMMAND_EVENT, type AppCommand } from '../utils/appCommands';
+import { APP_COMMAND_EVENT, REPLACE_DOCUMENT_EVENT, type AppCommand } from '../utils/appCommands';
 import { WORKSPACE_PRESET_IDS } from '../utils/workspaceLayout';
 import { useFoldState } from '../hooks/useFoldState';
 import { useWritingViewport } from '../utils/writingViewport';
@@ -94,7 +95,7 @@ import { isAiProviderConfigured, useVoiceSettingsStore } from '../stores/voiceSe
 import { activeEngineKind } from '../services/tts/engines';
 import AuthIndicator from './AuthIndicator';
 import logoUrl from '../assets/opendraft-icon.svg';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { flushPendingSave, setLeaveGuard, leaveEditor as leaveEditorScreen } from '../services/pendingSave';
 import { scriptApi } from '../services/scriptApi';
 import { useSettingsStore } from '../stores/settingsStore';
@@ -146,7 +147,7 @@ import {
   supportsOpenInPlace,
   type InPlaceDocument,
 } from '../utils/fileOps';
-import { isDesktopTauri, isWeb, printRoute, supportsApplePencil, supportsMultipleWindows } from '../services/platform';
+import { isDesktopApp, isWeb, printRoute, supportsApplePencil, supportsMultipleWindows } from '../services/platform';
 import {
   checkForUpdate,
   betaUpdatesAvailableHere,
@@ -424,6 +425,8 @@ const MenuBar: React.FC<MenuBarProps> = ({
   const { i18n: menuI18n } = useTranslation('menu');
   const spellcheckLanguages = useSpellcheckLanguages(editor);
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const online = onlineServicesEnabled();
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
   // Menu items read the selection and document as they render (#229).
   useEditorTransactions(editor, activeMenu !== null);
@@ -714,7 +717,7 @@ const MenuBar: React.FC<MenuBarProps> = ({
   const workspaceDocksAvailable = useWorkspaceDocksAvailable();
 
   const handleSave = useCallback(async () => {
-    if (!editor) return;
+    if (!editor) return false;
 
     // A document opened in place belongs to the user's file, not the library —
     // Save means "update that file". Checked before the project branch so it
@@ -722,14 +725,13 @@ const MenuBar: React.FC<MenuBarProps> = ({
     // is the whole point of opening in place.
     const origin = useEditorStore.getState().documentOrigin;
     if (origin) {
-      await saveInPlace(origin, false);
-      return;
+      return saveInPlace(origin, false);
     }
 
     if (!currentProject || !currentScriptId) {
       // No project yet — prompt user for project & file name
       setSaveAsOpen(true);
-      return;
+      return false;
     }
     const { setSaveStatus } = useEditorStore.getState();
     setSaveStatus('saving');
@@ -773,6 +775,7 @@ const MenuBar: React.FC<MenuBarProps> = ({
         console.warn('[save] could not compare the document with what was saved; keeping the recovery copy:', err);
       }
       if (unchangedSinceSave) clearRecoverySnapshot();
+      return true;
     } catch (err) {
       console.error('Save failed:', err);
       const msg = err instanceof Error ? err.message : String(err);
@@ -781,6 +784,7 @@ const MenuBar: React.FC<MenuBarProps> = ({
       // 402, 403 unverified) — reportSaveError skips them.  Other failures
       // get the blocking modal so the user can't miss them.
       reportSaveError(err, 'manual-save');
+      return false;
     }
   }, [editor, currentProject, currentScriptId, buildSaveContent, setSaveAsOpen, saveInPlace, onDocumentSaved, captureWritingSave]);
 
@@ -844,7 +848,7 @@ const MenuBar: React.FC<MenuBarProps> = ({
     const s = useEditorStore.getState();
     try {
       const lf = await import('../services/linkedFiles');
-      const { save } = await import('@tauri-apps/plugin-dialog');
+      const { save } = await import('../desktop/dialogs');
       const origin = s.documentOrigin;
       const ps = useProjectStore.getState();
       if (!origin && currentProject && currentScriptId && ps.isCloudScript(currentProject.id, currentScriptId)) {
@@ -861,7 +865,7 @@ const MenuBar: React.FC<MenuBarProps> = ({
         defaultDir = link ? lf.dirnameOf(link.path) : lf.projectFolder(currentProject);
       }
       if (!defaultDir) {
-        const { documentDir } = await import('@tauri-apps/api/path');
+        const { documentDir } = await import('../desktop/paths');
         defaultDir = await documentDir();
       }
       const preferred = origin && isLinkableExtension(origin.format)
@@ -1062,8 +1066,7 @@ const MenuBar: React.FC<MenuBarProps> = ({
     // what handleSave does when an origin is set. Sending it to Save As would
     // offer to file the writer's Dropbox screenplay into the library instead.
     if (useEditorStore.getState().documentOrigin) {
-      await handleSave();
-      pendingAction?.();
+      if (await handleSave()) pendingAction?.();
       setPendingAction(null);
       return;
     }
@@ -1076,8 +1079,7 @@ const MenuBar: React.FC<MenuBarProps> = ({
       return;
     }
     // Existing project — save inline, then run pending action
-    await handleSave();
-    pendingAction?.();
+    if (await handleSave()) pendingAction?.();
     setPendingAction(null);
   }, [handleSave, pendingAction, currentProject, currentScriptId, setSaveAsOpen, setPostSaveAction]);
 
@@ -1347,7 +1349,7 @@ const MenuBar: React.FC<MenuBarProps> = ({
   // Asked of the platform rather than assumed: iPad can tile a second window
   // but iPhone cannot, and Android needs API 32+ (issue #63). Desktop answers
   // true immediately, so the item never flickers in there.
-  const [canOpenWindow, setCanOpenWindow] = useState(isDesktopTauri());
+  const [canOpenWindow, setCanOpenWindow] = useState(isDesktopApp());
 
   useEffect(() => {
     if (canOpenWindow) return;
@@ -1699,7 +1701,7 @@ const MenuBar: React.FC<MenuBarProps> = ({
 
       // A file that is linked to a script in a project folder is that script.
       // Editing it here as well would leave two copies writing one file.
-      if (isDesktopTauri()) {
+      if (isDesktopApp()) {
         const lf = await import('../services/linkedFiles');
         const link = await lf.findLinkByPath(opened.bookmark);
         if (link) {
@@ -2018,10 +2020,10 @@ const MenuBar: React.FC<MenuBarProps> = ({
     // A new screenplay starts at Standard pacing with no genres.
     store.setScriptProfile(DEFAULT_SCRIPT_PROFILE);
     usePluginDataStore.getState().setAll({});
-    if (window.location.pathname !== '/') {
-      window.history.replaceState(null, '', '/');
+    if (pathname !== '/') {
+      navigate('/', { replace: true });
     }
-  }, [editor, clearTrackChanges, setCurrentProject, setCurrentScriptId, setScripts]);
+  }, [editor, clearTrackChanges, setCurrentProject, setCurrentScriptId, setScripts, pathname, navigate]);
 
   /**
    * File ▸ Close — put the document away and go back to an empty editor.
@@ -2060,7 +2062,7 @@ const MenuBar: React.FC<MenuBarProps> = ({
     const source: 'local' | 'cloud' = ps.isCloudScript(project.id, scriptId) ? 'cloud' : 'local';
     const meta = ps.scripts.find((s) => s.id === scriptId);
     let linkedFilePath: string | null = null;
-    if (isDesktopTauri() && source === 'local') {
+    if (isDesktopApp() && source === 'local') {
       try {
         const lf = await import('../services/linkedFiles');
         linkedFilePath = (await lf.getLink(scriptId))?.path ?? null;
@@ -2194,13 +2196,13 @@ const MenuBar: React.FC<MenuBarProps> = ({
    * covers those is the recovery snapshot, which is written on the way out.
    */
   useEffect(() => {
-    if (!inEditor || !isDesktopTauri()) return;
+    if (!inEditor || !isDesktopApp()) return;
     let unlisten: (() => void) | undefined;
     let cancelled = false;
 
     (async () => {
       try {
-        const { getCurrentWindow } = await import('@tauri-apps/api/window');
+        const { getCurrentWindow } = await import('../desktop/window');
         const appWindow = getCurrentWindow();
         const stop = await appWindow.onCloseRequested(async (event) => {
           if (!editorHasUnsavedChanges()) return;
@@ -2384,7 +2386,7 @@ const MenuBar: React.FC<MenuBarProps> = ({
       pageSelection: selection,
     });
     const { printPDFOnRoute } = await import('../utils/printPdf');
-    const outcome = await printPDFOnRoute(bytes, filename, route, isDesktopTauri());
+    const outcome = await printPDFOnRoute(bytes, filename, route, isDesktopApp());
     if (warning) showToast(warning, 'error');
     else if (outcome === 'opened-externally') showToast(t('menu:toasts.openedPagesAsPdf'));
   }, [sidesDoc, documentTitle, pageLayout, pdfOptions]);
@@ -2522,9 +2524,16 @@ const MenuBar: React.FC<MenuBarProps> = ({
   useEffect(() => {
     if (!inEditor) return;
     const onCommand = (event: Event) => runAppCommand((event as CustomEvent<AppCommand>).detail);
+    const onReplace = (event: Event) => {
+      if (!isCollabGuest) confirmOrRun((event as CustomEvent<() => void>).detail);
+    };
     window.addEventListener(APP_COMMAND_EVENT, onCommand);
-    return () => window.removeEventListener(APP_COMMAND_EVENT, onCommand);
-  }, [inEditor, runAppCommand]);
+    window.addEventListener(REPLACE_DOCUMENT_EVENT, onReplace);
+    return () => {
+      window.removeEventListener(APP_COMMAND_EVENT, onCommand);
+      window.removeEventListener(REPLACE_DOCUMENT_EVENT, onReplace);
+    };
+  }, [inEditor, isCollabGuest, confirmOrRun, runAppCommand]);
 
   // A command chosen on a project screen, run once the editor is ready.
   const pendingAppCommand = useEditorStore((s) => s.pendingAppCommand);
@@ -2632,7 +2641,7 @@ const MenuBar: React.FC<MenuBarProps> = ({
         const { bytes, filename, warning } = await renderPDF(json, documentTitle, pageLayout, pdfOptions(json));
         // The desktop web view cannot print a frame, so there the file is
         // opened in whatever the machine uses for PDFs and printed from there.
-        const outcome = await printPDFBytes(bytes, filename, isDesktopTauri());
+        const outcome = await printPDFBytes(bytes, filename, isDesktopApp());
         if (warning) showToast(warning, 'error');
         else if (outcome === 'opened-externally') {
           showToast(t('menu:toasts.openedScriptAsPdf'));
@@ -2669,7 +2678,12 @@ const MenuBar: React.FC<MenuBarProps> = ({
         requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
       });
       try {
-        await (window.print() as unknown as void | Promise<void>);
+        if (isDesktopApp()) {
+          const { invoke } = await import('../desktop/bridge');
+          await invoke('window:print');
+        } else {
+          window.print();
+        }
       } catch (err) {
         console.error('[print] the web view refused to print:', err);
         showToast(t('menu:toasts.printDialogFailed'));
@@ -2691,7 +2705,7 @@ const MenuBar: React.FC<MenuBarProps> = ({
         return;
       }
       const { bytes, filename, warning } = await renderPDF(json, documentTitle, pageLayout, pdfOptions(json));
-      const { invoke } = await import('@tauri-apps/api/core');
+      const { invoke } = await import('../desktop/bridge');
       await invoke('android_print_pdf', { filename, contents: Array.from(bytes) });
       if (warning) showToast(warning, 'error');
     } catch (err) {
@@ -2828,8 +2842,8 @@ const MenuBar: React.FC<MenuBarProps> = ({
     try {
       // The Documents default is only created by the first backup; make it
       // now so opening it straight after choosing it works.
-      if (isDesktopTauri()) {
-        const { invoke } = await import('@tauri-apps/api/core');
+      if (isDesktopApp()) {
+        const { invoke } = await import('../desktop/bridge');
         await invoke('ensure_dir', { path: folder });
       }
       await revealSnapshot(folder);
@@ -3168,7 +3182,7 @@ const MenuBar: React.FC<MenuBarProps> = ({
       label: t('menu:file.newWindow'),
       action: async () => {
         try {
-          const { invoke } = await import('@tauri-apps/api/core');
+          const { invoke } = await import('../desktop/bridge');
           await invoke('open_new_window');
         } catch (err) {
           showToast(t('menu:toasts.newWindowFailed', { message: err instanceof Error ? err.message : String(err) }), 'error');
@@ -3200,13 +3214,13 @@ const MenuBar: React.FC<MenuBarProps> = ({
       icon: <FaFolderOpen />,
       // "Files" is the app on iOS and Android; on desktop the same action
       // is just opening a file from disk.
-      label: isDesktopTauri() ? t('menu:file.openFileFromDisk') : t('menu:file.openFromFiles'),
+      label: isDesktopApp() ? t('menu:file.openFileFromDisk') : t('menu:file.openFromFiles'),
       action: fileCommand('open-file'),
       disabled: isCollabGuest,
     }] : []),
     // Desktop: a folder of screenplay files becomes a project that keeps
     // saving to them (issue #135).
-    ...(isDesktopTauri() ? [{
+    ...(isDesktopApp() ? [{
       icon: <FaFolderOpen />,
       label: t('menu:file.openFolderAsProject'),
       action: () => { void handleOpenFolderAsProject(); },
@@ -3255,7 +3269,7 @@ const MenuBar: React.FC<MenuBarProps> = ({
       },
       // Desktop: keep the script in a file of the writer's choosing — on a
       // RAID, a network share, a project's own folder (issue #135).
-      ...(isDesktopTauri() ? [{
+      ...(isDesktopApp() ? [{
         icon: <FaSave />,
         label: t('menu:file.saveToFileAs'),
         action: () => { void handleSaveToFileAs(); },
@@ -3354,7 +3368,7 @@ const MenuBar: React.FC<MenuBarProps> = ({
         children: [
           { icon: <FaUpload />, label: t('menu:file.checkIn'), action: handleCheckinOpen, disabled: isCollabGuest },
           { icon: <FaHistory />, label: t('menu:file.versionHistory'), action: () => setVersionHistoryOpen(true), disabled: isCollabGuest },
-          { icon: <FaShareAlt />, label: t('menu:file.readerCopies'), action: () => setReaderCopiesOpen(true), disabled: !editor || isCollabGuest },
+          ...(online ? [{ icon: <FaShareAlt />, label: t('menu:file.readerCopies'), action: () => setReaderCopiesOpen(true), disabled: !editor || isCollabGuest }] : []),
           { separator: true, label: '' },
           {
             icon: <FaExchangeAlt />,
@@ -3370,7 +3384,7 @@ const MenuBar: React.FC<MenuBarProps> = ({
       // App builds only: a browser tab has nothing that can hold on to a
       // folder across a reload. Omitted rather than disabled — a permanently
       // greyed submenu just invites bug reports.
-      ...(isNativeApp() && ['macos', 'ios', 'android'].includes(nativeOS()) ? [{ icon: <FaHistory />, label: t('menu:file.recoverOriginalFile'), action: () => setSourceBackupOpen(true) }] : []),
+      ...(isNativeApp() ? [{ icon: <FaHistory />, label: t('menu:file.recoverOriginalFile'), action: () => setSourceBackupOpen(true) }] : []),
       ...(backupsSupported() ? [
         { separator: true, label: '' },
         {
@@ -3826,13 +3840,13 @@ const MenuBar: React.FC<MenuBarProps> = ({
       id: 'Tools',
       label: t('menu:tools.tools'),
       items: [
-        {
+        ...(online ? [{
           icon: <FaUserFriends />, label: t('menu:tools.collaboration'),
           children: [
             { icon: <FaUserFriends />, ...check(!!isCollabActive, t('menu:tools.collaborate')), action: onCollaborate, disabled: isCollabGuest },
             { icon: <FaSignInAlt />, label: t('menu:tools.joinCollaboration'), action: onJoinCollab, disabled: isCollabGuest },
           ],
-        },
+        }] : []),
         {
           // Edits become suggestions for the writer to accept (editor/suggestions).
           // A collaborator invited to suggest cannot turn it off.
@@ -4087,13 +4101,13 @@ const MenuBar: React.FC<MenuBarProps> = ({
       { separator: true, label: '' },
       // Meaningless in a browser, where a reload already serves the newest
       // build, so it is not offered there.
-      ...(isWeb() ? [] : [{
+      ...(online && !isWeb() ? [{
         icon: <FaCloudDownloadAlt />,
         label: checkingUpdate ? t('menu:help.checking') : t('menu:help.checkForUpdates'),
         disabled: checkingUpdate,
         action: () => { void handleCheckForUpdates(); },
-      }]),
-      ...(!isWeb() && betaUpdatesAvailableHere() ? [{
+      }] : []),
+      ...(online && !isWeb() && betaUpdatesAvailableHere() ? [{
         label: t('menu:help.experimentalUpdates'),
         title: t('menu:help.experimentalUpdatesTip'),
         checked: betaUpdates,
@@ -4615,7 +4629,7 @@ const MenuBar: React.FC<MenuBarProps> = ({
         </div>
       </div>
       <div className="menu-spacer" />
-      <AuthIndicator />
+      {online && <AuthIndicator />}
     </>
   );
 

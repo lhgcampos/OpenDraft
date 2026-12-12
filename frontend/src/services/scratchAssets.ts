@@ -31,7 +31,7 @@
  */
 
 import { uuid } from '../utils/uuid';
-import { isTauri } from './platform';
+import { isNativeApp } from './platform';
 import { extensionForMime } from '../utils/scratchRefs';
 import {
   type ScratchAssetMeta,
@@ -103,13 +103,13 @@ function saveIndex(index: ScratchIndex): void {
 
 // ── Tauri backend ────────────────────────────────────────────────────────────
 
-async function createTauriBackend(): Promise<ScratchBackend | null> {
+async function createDesktopBackend(): Promise<ScratchBackend | null> {
   try {
     const { mkdir, writeFile, readFile, remove, exists, BaseDirectory } = await import(
-      '@tauri-apps/plugin-fs'
+      '../desktop/files'
     );
-    const { appDataDir } = await import('@tauri-apps/api/path');
-    const { convertFileSrc } = await import('@tauri-apps/api/core');
+    const { appDataDir } = await import('../desktop/paths');
+    const { convertFileSrc } = await import('../desktop/bridge');
 
     if (!(await exists(ROOT_DIR, { baseDir: BaseDirectory.AppData }))) {
       await mkdir(ROOT_DIR, { baseDir: BaseDirectory.AppData, recursive: true });
@@ -241,7 +241,7 @@ function createIdbBackend(): ScratchBackend {
 export async function initScratchAssets(): Promise<void> {
   if (initialized) return;
   try {
-    backend = isTauri() ? await createTauriBackend() : createIdbBackend();
+    backend = isNativeApp() ? await createDesktopBackend() : createIdbBackend();
   } catch (err) {
     console.warn('[scratch] could not initialise the scratch store:', err);
     backend = null;

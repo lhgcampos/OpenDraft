@@ -1,3 +1,4 @@
+import { onlineServicesEnabled } from '../services/onlinePolicy';
 /**
  * Core add-ons: the optional features that ship with OpenDraft.
  *
@@ -48,6 +49,7 @@ let registered = false;
 export function registerCoreAddOns(addOns: readonly OpenDraftPlugin[] = CORE_ADDONS): void {
   if (registered && addOns === CORE_ADDONS) return;
   for (const plugin of addOns) {
+    if (!onlineServicesEnabled() && CORE_ADDONS.includes(plugin)) continue;
     const problem = addOnProblem(plugin);
     if (problem) {
       // Never register a malformed add-on: one that is not opt-in would be on

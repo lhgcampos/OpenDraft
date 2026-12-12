@@ -13,7 +13,7 @@
  * Privacy: OpenDraft promises no tracking, so everything here is a handful of
  * counters kept in this device's localStorage. Nothing is sent anywhere.
  */
-import { getOS, isMobileTauri, isTauri, openExternal } from './platform';
+import { getOS, isNativeMobile, isNativeApp, openExternal } from './platform';
 import { getAppVersion } from './appVersion';
 
 export interface ReviewState {
@@ -109,7 +109,7 @@ function saveState(state: ReviewState): void {
 
 /** Only the iOS and Android apps have a store to rate in. */
 export function canRequestReview(): boolean {
-  if (!isTauri() || !isMobileTauri()) return false;
+  if (!isNativeApp() || !isNativeMobile()) return false;
   const os = getOS();
   return os === 'ios' || os === 'android';
 }
@@ -275,7 +275,7 @@ export async function requestReviewNow(now: number = Date.now()): Promise<boolea
     const state = loadState(now);
     if (!shouldRequestReview(state, now, version)) return false;
 
-    const { invoke } = await import('@tauri-apps/api/core');
+    const { invoke } = await import('../desktop/bridge');
     // The native side answers false when something covers the app — a share
     // sheet still open, another app in front — and then nothing is counted.
     const requested = await invoke<boolean>('request_store_review');

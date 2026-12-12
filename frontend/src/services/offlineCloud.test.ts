@@ -24,7 +24,7 @@ vi.mock('../stores/settingsStore', () => ({
 }));
 vi.mock('../i18n', () => ({ t: (key: string) => key }));
 vi.mock('../components/Toast', () => ({ showToast: mocks.toast }));
-vi.mock('./platform', () => ({ isTauri: () => true, platformFetch: vi.fn() }));
+vi.mock('./platform', () => ({ isNativeApp: () => true, platformFetch: vi.fn() }));
 vi.mock('./cloudApi', () => ({
   cloudApi: {
     getScript: mocks.getScript, uploadOfflineScript: mocks.upload,

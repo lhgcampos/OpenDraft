@@ -10,7 +10,7 @@ const fixture = vi.hoisted(() => ({
   speak: vi.fn(),
   engineGate: null as Promise<void> | null,
 }));
-vi.mock('../platform', () => ({ isTauri: () => true, getOS: () => 'android' }));
+vi.mock('../platform', () => ({ isNativeApp: () => true, getOS: () => 'android' }));
 vi.mock('../../i18n', () => ({ t: (key: string) => key }));
 vi.mock('../../stores/editorStore', () => ({ useEditorStore: { getState: () => ({ characterProfiles: [] }) } }));
 vi.mock('../../stores/voiceSettingsStore', () => ({ useVoiceSettingsStore: { getState: () => ({ options: {
@@ -75,7 +75,7 @@ describe('Table Read navigation through document edits', () => {
       if (options.signal.aborted) resolve();
       else options.signal.addEventListener('abort', () => resolve(), { once: true });
     }));
-    vi.stubGlobal('window', Object.assign(new EventTarget(), { __TAURI_INTERNALS__: { invoke: fixture.invoke } }));
+    vi.stubGlobal('window', Object.assign(new EventTarget(), { openDraftDesktop: { invoke: fixture.invoke } }));
     vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }));
     vi.stubGlobal('navigator', { language: 'en' });
     state = EditorState.create({ schema, doc: schema.nodes.doc.create(null, original.map(action)) });

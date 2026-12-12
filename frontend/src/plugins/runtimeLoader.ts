@@ -22,7 +22,7 @@
  * time (frontend/vite.plugins.ts), and this does nothing there.
  */
 import { getApiBase } from '../config';
-import { isTauri } from '../services/platform';
+import { isNativeApp } from '../services/platform';
 import { pluginRegistry } from './registry';
 import { installRuntimeHost, RUNTIME_PLUGIN_API_VERSION } from './runtimeHost';
 
@@ -211,7 +211,7 @@ async function defaultAddFiles(plugin: RuntimePluginInfo, url: (path: string) =>
  * longer than the budget; returns the ids of the plugins that started.
  */
 export async function loadRuntimePlugins(options: LoadOptions = {}): Promise<string[]> {
-  if (isTauri()) return [];
+  if (isNativeApp()) return [];
   const { fetchList = defaultFetchList, addFiles = defaultAddFiles, budgetMs = RUNTIME_PLUGIN_BUDGET_MS } = options;
   const started = Date.now();
   const left = () => Math.max(0, budgetMs - (Date.now() - started));

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '../../../desktop/bridge';
 import { startNativeRecognition } from './native';
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+vi.mock('../../../desktop/bridge', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../desktop/bridge')>()), invoke: vi.fn() }));
 const call = vi.mocked(invoke);
 const callbacks = () => ({ result: vi.fn(), interim: vi.fn(), error: vi.fn(), end: vi.fn() });
 afterEach(() => { vi.clearAllMocks(); vi.useRealTimers(); });

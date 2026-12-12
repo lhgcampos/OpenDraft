@@ -3,8 +3,8 @@
 
 # Tauri / native builds (20 GB+), all but the version the frontend reads
 # (services/appVersion.ts imports tauri.conf.json).
-src-tauri/*
-!src-tauri/tauri.conf.json
+src-tauri/
+electron/
 
 # Python venv (rebuilt in container)
 venv/

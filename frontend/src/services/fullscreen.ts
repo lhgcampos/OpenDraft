@@ -5,13 +5,13 @@
  * in src-tauri/capabilities). Web: the Fullscreen API. iOS and Android apps
  * are already full screen, so there it does nothing.
  */
-import { isMobileTauri, isTauri } from './platform';
+import { isNativeMobile, isNativeApp } from './platform';
 
 export async function setAppFullscreen(on: boolean): Promise<void> {
-  if (isMobileTauri()) return;
+  if (isNativeMobile()) return;
   try {
-    if (isTauri()) {
-      const { getCurrentWindow } = await import('@tauri-apps/api/window');
+    if (isNativeApp()) {
+      const { getCurrentWindow } = await import('../desktop/window');
       await getCurrentWindow().setFullscreen(on);
       return;
     }
@@ -35,7 +35,7 @@ export async function setAppFullscreen(on: boolean): Promise<void> {
  * nothing but OpenDraft leaves full screen.
  */
 export function onBrowserFullscreenExit(onExit: () => void): () => void {
-  if (isTauri() || typeof document === 'undefined') return () => {};
+  if (isNativeApp() || typeof document === 'undefined') return () => {};
   const handler = () => { if (!document.fullscreenElement) onExit(); };
   document.addEventListener('fullscreenchange', handler);
   return () => document.removeEventListener('fullscreenchange', handler);

@@ -76,7 +76,7 @@ const EMPTY_PROPS: ProjectProperties = {
 
 export function createFallbackStorage() {
   console.warn(
-    '%c[OpenDraft] Using localStorage fallback — Tauri storage unavailable',
+    '%c[OpenDraft] Using localStorage fallback — desktop storage unavailable',
     'color: #ff9f43; font-weight: bold'
   );
 

@@ -95,6 +95,13 @@ describe('parseScreenplayImport', () => {
     expect(result.title).toBe('');
   });
 
+  it('keeps imported Fountain production numbering locked', async () => {
+    const result = await parseScreenplayImport('Draft.fountain', 'INT. LAB - NIGHT #12A#\n\nShe waits.');
+    expect(result.doc.content?.[0].attrs?.sceneNumber).toBe('12A');
+    expect(result.metadata).toMatchObject({ _sceneNumbersVisible: true, _sceneNumbersLocked: true });
+    expect(useEditorStore.getState()).toMatchObject({ sceneNumbersVisible: true, sceneNumbersLocked: true });
+  });
+
   it('reads an .rtf screenplay by its layout, through the same path as a PDF', async () => {
     const para = (text: string, props: string, before = 240) => `\\pard${props}\\sb${before} ${text}\\par `;
     const rtf = `{\\rtf1\\ansi\\margl2160\\margr1440 ${para('INT. LAB - NIGHT', '')}${para('She waits.', '')}`

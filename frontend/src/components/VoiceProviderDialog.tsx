@@ -8,7 +8,7 @@ import { ModalOverlay } from './ModalOverlay';
 import { useTranslation } from 'react-i18next';
 import { useTableReadStore } from '../stores/tableReadStore';
 import { isAiProviderConfigured, useVoiceSettingsStore } from '../stores/voiceSettingsStore';
-import { isTauri } from '../services/platform';
+import { isNativeApp } from '../services/platform';
 import { selectedEngineKind } from '../services/tts/engines';
 import VoiceProviderSettings from './VoiceProviderSettings';
 
@@ -40,7 +40,7 @@ const VoiceProviderDialog: React.FC = () => {
         <div className="dialog-header" id="voice-provider-title">{t('voiceDialog.title')}</div>
         <div className="dialog-body">
           <p className="voice-provider-intro">
-            {isTauri()
+            {isNativeApp()
               ? t('voiceDialog.introDevice')
               : t('voiceDialog.introBrowser')}
           </p>

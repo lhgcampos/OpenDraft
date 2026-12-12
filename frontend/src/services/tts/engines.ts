@@ -1,3 +1,4 @@
+import { onlineServicesEnabled } from '../onlinePolicy';
 /**
  * Which engine reads the script here.
  *
@@ -9,7 +10,7 @@
  *    voices, which the browser offers through `speechSynthesis`, or an AI
  *    provider. Nothing is read until they have picked one.
  */
-import { isTauri, getOS } from '../platform';
+import { isNativeApp, getOS } from '../platform';
 import {
   isAiProviderConfigured,
   useVoiceSettingsStore,
@@ -30,14 +31,16 @@ export class NeedsProviderError extends TtsUnavailableError {
 
 /** Engine families this platform can offer. */
 export function availableEngineKinds(): EngineKind[] {
-  return isTauri() || hasWebSpeech() ? ['system', 'ai'] : ['ai'];
+  if (!onlineServicesEnabled()) return ['system'];
+  return isNativeApp() || hasWebSpeech() ? ['system', 'ai'] : ['ai'];
 }
 
 /** The family a read will use, from the platform and the writer's choice. */
 export function activeEngineKind(
   s: Pick<VoiceSettingsState, 'enginePreference' | 'engineChosen'> = useVoiceSettingsStore.getState(),
 ): EngineKind {
-  if (isTauri()) return s.enginePreference === 'ai' ? 'ai' : 'system';
+  if (!onlineServicesEnabled()) return 'system';
+  if (isNativeApp()) return s.enginePreference === 'ai' ? 'ai' : 'system';
   // A browser with no speech synthesis has only AI voices to offer. One that
   // has it reads with nothing until the writer has chosen: 'ai' with no
   // provider configured is what opens the setup dialog.
@@ -53,15 +56,16 @@ export function activeEngineKind(
 export function selectedEngineKind(
   s: Pick<VoiceSettingsState, 'enginePreference' | 'engineChosen' | 'aiProvider' | 'apiKeys' | 'compatibleBaseUrl'> = useVoiceSettingsStore.getState(),
 ): EngineKind | null {
+  if (!onlineServicesEnabled()) return 'system';
   if (!availableEngineKinds().includes('system')) return 'ai';
-  if (!isTauri() && !s.engineChosen) return isAiProviderConfigured(s) ? 'ai' : null;
+  if (!isNativeApp() && !s.engineChosen) return isAiProviderConfigured(s) ? 'ai' : null;
   return s.enginePreference === 'ai' ? 'ai' : 'system';
 }
 
 let systemEngine: Promise<{ engine: TtsEngine; voices: VoiceInfo[] }> | null = null;
 
 function noVoicesMessage(): string {
-  if (!isTauri()) {
+  if (!isNativeApp()) {
     return 'This browser offers no speech voices. Choose an AI voice provider in the voice source settings instead.';
   }
   switch (getOS()) {
@@ -80,7 +84,7 @@ function noVoicesMessage(): string {
 export function systemVoices(): Promise<{ engine: TtsEngine; voices: VoiceInfo[] }> {
   if (!systemEngine) {
     systemEngine = (async () => {
-      if (hasWebSpeech() && !(isTauri() && getOS() === 'android')) {
+      if (hasWebSpeech() && !(isNativeApp() && getOS() === 'android')) {
         const web = new WebSpeechEngine();
         try {
           const voices = await web.listVoices();
@@ -90,7 +94,7 @@ export function systemVoices(): Promise<{ engine: TtsEngine; voices: VoiceInfo[]
           console.warn('[tableRead] web view speech failed to list voices:', err);
         }
       }
-      if (isTauri()) {
+      if (isNativeApp()) {
         const native = new NativeEngine();
         try {
           const voices = await native.listVoices();

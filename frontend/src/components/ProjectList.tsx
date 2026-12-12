@@ -1,3 +1,4 @@
+import { onlineServicesEnabled } from '../services/onlinePolicy';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { ModalOverlay } from './ModalOverlay';
 import { useNavigate } from 'react-router-dom';
@@ -24,7 +25,7 @@ import { cloudApi } from '../services/cloudApi';
 import { offlineCloud } from '../services/offlineCloud';
 import { forgetLastSessionFor } from '../services/lastSession';
 import { activeCloudCounterparts } from '../services/deviceProjectSync';
-import { isWeb, isDesktopTauri } from '../services/platform';
+import { isWeb, isDesktopApp } from '../services/platform';
 import { getApiBase } from '../config';
 import { useProjectStore } from '../stores/projectStore';
 import { useSettingsStore } from '../stores/settingsStore';
@@ -313,11 +314,12 @@ const ProjectList: React.FC = () => {
   // an existing "MyFilm/scripts", say — rather than one named after the project.
   const defaultProjectFolder = useSettingsStore((s) => s.defaultProjectFolder);
   const defaultFileFormat = useSettingsStore((s) => s.defaultFileFormat);
-  const canUseFolders = isDesktopTauri();
+  const canUseFolders = isDesktopApp();
   const [newLocation, setNewLocation] = useState<'library' | 'folder'>('library');
   const [newFolderPicked, setNewFolderPicked] = useState<string | null>(null);
   const [newFileFormat, setNewFileFormat] = useState<string>('odraft');
   const [source, setSource] = useState<ProjectSource>(() => {
+    if (!onlineServicesEnabled()) return 'local';
     if (WEB_ONLY_CLOUD) return 'cloud';
     return ((localStorage.getItem('opendraft:projectSource') as ProjectSource) || 'local');
   });
@@ -670,7 +672,7 @@ const ProjectList: React.FC = () => {
   return (
     <ProjectScreen fileItems={projectListFileItems}>
     <div className="project-list-page">
-      {!WEB_ONLY_CLOUD && (
+      {onlineServicesEnabled() && !WEB_ONLY_CLOUD && (
         <div className="project-source-bar" role="tablist">
           <button
             type="button"

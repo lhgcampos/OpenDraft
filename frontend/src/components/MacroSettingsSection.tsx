@@ -1,3 +1,4 @@
+import { useLocation } from 'react-router-dom';
 import React, { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSettingsStore } from '../stores/settingsStore';
@@ -29,9 +30,10 @@ const MacroSettingsSection: React.FC = () => {
   const sectionRef = useRef<HTMLElement>(null);
 
   // Edit → Manage Macros… lands here as /settings#macros.
+  const { hash } = useLocation();
   useEffect(() => {
-    if (window.location.hash === '#macros') sectionRef.current?.scrollIntoView({ block: 'start' });
-  }, []);
+    if (hash === '#macros') sectionRef.current?.scrollIntoView({ block: 'start' });
+  }, [hash]);
 
   const update = (id: string, patch: Partial<Macro>) =>
     setMacros(macros.map((m) => (m.id === id ? { ...m, ...patch } : m)));

@@ -1,3 +1,4 @@
+import { onlineServicesEnabled } from '../services/onlinePolicy';
 /**
  * A project's Import: several files, or a folder of them, each becoming a
  * script in the project.
@@ -96,7 +97,8 @@ const BatchImportDialog: React.FC<Props> = ({ projectId, initial, createScript, 
     }
   };
 
-  const [linksOpen, setLinksOpen] = useState(startWithLinks);
+  const online = onlineServicesEnabled();
+  const [linksOpen, setLinksOpen] = useState(online && startWithLinks);
   const [linkText, setLinkText] = useState('');
   const [fetching, setFetching] = useState(false);
   const addLinks = async () => {
@@ -145,7 +147,7 @@ const BatchImportDialog: React.FC<Props> = ({ projectId, initial, createScript, 
             {supportsFolderPick() && (
               <button type="button" onClick={() => { void add(true); }}>{t('batchImport.addFolder')}</button>
             )}
-            {!linksOpen && <button type="button" onClick={() => setLinksOpen(true)}>{t('batchImport.link.add')}</button>}
+            {online && !linksOpen && <button type="button" onClick={() => setLinksOpen(true)}>{t('batchImport.link.add')}</button>}
           </div>
           {linksOpen && (
             <div className="batch-import-links">

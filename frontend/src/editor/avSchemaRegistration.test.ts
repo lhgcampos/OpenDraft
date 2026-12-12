@@ -12,7 +12,7 @@
  *
  * That is exactly what happened when `avImage` and `avGraphic` were added: the
  * test schema in `src/test/screenplaySchema.ts` listed them, so every unit test
- * passed, while `ScreenplayEditor.tsx` — which keeps its own hand-written list —
+ * passed, while `ScreenplayEditor.tsx` — which had its own hand-written list —
  * did not. Two lists that must agree and nothing checking that they do.
  *
  * The surface is wider now. An `avCell` also holds screenplay elements, so
@@ -38,6 +38,7 @@ import {
   SceneHeading, Action, Character, Dialogue, Parenthetical, Transition,
   General, Shot, Lyrics, CustomElement,
 } from './extensions';
+import { baseScreenplayExtensions, screenplayBlockExtensions, screenplayFormattingExtensions } from './screenplaySchema';
 
 /** The screenplay nodes an `avCell` names, as extensions. */
 const CELL_SCREENPLAY_EXTENSIONS = [
@@ -135,28 +136,16 @@ describe('AvBlockExtensions', () => {
 });
 
 describe('the editor’s own extension list', () => {
-  /**
-   * Read as source text rather than imported: the list lives inside a .tsx
-   * component that pulls in the whole app. The point is only to catch the two
-   * lists drifting apart, and a missing name in this file is exactly the drift
-   * that blanked the app.
-   */
-  const source = readFileSync(new URL('../components/ScreenplayEditor.tsx', import.meta.url), 'utf8');
+  const schema = getSchema([...baseScreenplayExtensions, ...screenplayFormattingExtensions, ...screenplayBlockExtensions]);
 
-  it.each(REQUIRED_AV_NODES.map(n => n[0].toUpperCase() + n.slice(1)))(
-    'registers %s',
-    (exportName) => {
-      // Appears both in the import and in the extensions array passed to useEditor.
-      const uses = source.split(exportName).length - 1;
-      expect(uses, `${exportName} must be imported AND listed in the editor extensions`).toBeGreaterThanOrEqual(2);
-    },
-  );
+  it('wires the shared schema to the standalone editor', () => {
+    const source = readFileSync(new URL('../components/ScreenplayEditor.tsx', import.meta.url), 'utf8');
+    expect(source).toContain('...baseScreenplayExtensions');
+    expect(source).toContain('...screenplayFormattingExtensions');
+    expect(source).toContain('...screenplayBlockExtensions');
+  });
 
-  it.each(AV_SCREENPLAY_CELL_ELEMENT_IDS.map(n => n[0].toUpperCase() + n.slice(1)))(
-    'registers %s, which avCell now names',
-    (exportName) => {
-      const uses = source.split(exportName).length - 1;
-      expect(uses, `${exportName} is named by the avCell content expression and must be registered`).toBeGreaterThanOrEqual(2);
-    },
-  );
+  it.each([...REQUIRED_AV_NODES, ...AV_SCREENPLAY_CELL_ELEMENT_IDS])('registers %s', (name) => {
+    expect(schema.nodes[name]).toBeTruthy();
+  });
 });

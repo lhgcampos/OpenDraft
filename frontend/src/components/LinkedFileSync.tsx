@@ -13,7 +13,7 @@ import React, { useEffect } from 'react';
 import { ModalOverlay } from './ModalOverlay';
 import { Trans, useTranslation } from 'react-i18next';
 import { useLinkedFileStore } from '../stores/linkedFileStore';
-import { isDesktopTauri } from '../services/platform';
+import { isDesktopApp } from '../services/platform';
 
 const RETRY_INTERVAL_MS = 60_000;
 /** Give the app a moment to open its database before the first retry. */
@@ -29,7 +29,7 @@ const LinkedFileSync: React.FC = () => {
   const answerConflict = useLinkedFileStore((s) => s.answerConflict);
 
   useEffect(() => {
-    if (!isDesktopTauri()) return;
+    if (!isDesktopApp()) return;
     let running = false;
     const retry = () => {
       if (running) return;

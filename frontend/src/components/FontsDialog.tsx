@@ -7,7 +7,7 @@ import {
   type CustomFont, type FontSource,
 } from '../services/customFonts';
 import { pickFontFiles, FONT_FILE_EXTENSIONS } from '../utils/fileOps';
-import { isMobileTauri } from '../services/platform';
+import { isNativeMobile } from '../services/platform';
 import { addNamedFont, canQueryLocalFonts, detectDeviceFonts, requestLocalFonts } from '../utils/deviceFonts';
 import { getAllFonts, fontStack } from '../utils/fonts';
 
@@ -48,7 +48,7 @@ const FontsDialog: React.FC<Props> = ({ onClose }) => {
   const deviceCount = getAllFonts().filter((f) => f.source === 'device').length;
   // Nothing can be dragged onto an iPad or a phone, so the drop zone does not
   // pretend otherwise there — the button is the whole story on those.
-  const canDrop = !isMobileTauri();
+  const canDrop = !isNativeMobile();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };

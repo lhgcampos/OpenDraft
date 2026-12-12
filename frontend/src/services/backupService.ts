@@ -17,8 +17,8 @@
  *
  * Not available in the browser, where there is nothing that survives a reload.
  */
-import { invoke } from '@tauri-apps/api/core';
-import { isTauri, isDesktopTauri, getOS } from './platform';
+import { invoke } from '../desktop/bridge';
+import { isNativeApp, isDesktopApp, getOS } from './platform';
 import { useSettingsStore } from '../stores/settingsStore';
 import {
   buildBackupFilename, buildProjectFolderName, parseBackupFilename, selectForPruning,
@@ -86,8 +86,8 @@ interface RawBackupFile {
 type BackupPlatform = 'desktop' | 'ios' | 'android' | 'none';
 
 function backupPlatform(): BackupPlatform {
-  if (!isTauri()) return 'none';
-  if (isDesktopTauri()) return 'desktop';
+  if (!isNativeApp()) return 'none';
+  if (isDesktopApp()) return 'desktop';
   return getOS() === 'android' ? 'android' : 'ios';
 }
 
@@ -465,7 +465,7 @@ export interface PickedBackupFolder {
 export async function pickBackupFolder(current?: string): Promise<PickedBackupFolder | null> {
   switch (backupPlatform()) {
     case 'desktop': {
-      const { open } = await import('@tauri-apps/plugin-dialog');
+      const { open } = await import('../desktop/dialogs');
       const picked = await open({ directory: true, multiple: false, defaultPath: current || undefined });
       if (typeof picked !== 'string' || !picked) return null;
       return { handle: picked, label: picked };

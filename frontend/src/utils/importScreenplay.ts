@@ -31,7 +31,7 @@ import { parseCeltx } from './celtxParser';
 import { parseDocx } from './docxImporter';
 import { hydrateEditorStoresFromContent } from './hydrateStores';
 import { restoreRevisionState } from './revisionState';
-import { useEditorStore, DEFAULT_TAG_CATEGORIES } from '../stores/editorStore';
+import { useEditorStore, DEFAULT_TAG_CATEGORIES, savedProfileFields, type CharacterProfile, type TagCategory, type TagItem } from '../stores/editorStore';
 import { pluginRegistry, type PluginImporter } from '../plugins/registry';
 import { reviewPdfImport } from './pdfImportReview';
 import { t } from '../i18n';
@@ -240,14 +240,27 @@ export function importedSceneNumbering(doc: { content?: Array<{ type?: string; a
   return production ? { visible: true, locked: true } : null;
 }
 
+interface FDXSavedMetadata extends Record<string, unknown> {
+  _templateId?: string;
+  _templateSnapshot?: FormattingTemplate;
+  _tagCategories?: TagCategory[];
+  _tags?: TagItem[];
+  _characterProfiles?: CharacterProfile[];
+}
+
 /**
  * The script settings an .fdx carries, as the keys a saved script stores them
  * under (see utils/saveContent): its revisions — the mode, the active colour,
  * every colour used and the marks — and its scene numbering.
  */
-export function fdxMetadata(parsed: ReturnType<typeof parseFDXFull>): Record<string, unknown> {
-  const meta: Record<string, unknown> = {};
+export function fdxMetadata(parsed: ReturnType<typeof parseFDXFull>): FDXSavedMetadata {
+  const meta: FDXSavedMetadata = {};
   if (parsed.pageLayout) meta._pageLayout = { ...DEFAULT_PAGE_LAYOUT, ...parsed.pageLayout };
+  const spacing = parsed.lineSpacing ? importedLineSpacingFormat(parsed.lineSpacing) : null;
+  if (spacing) {
+    meta._templateId = spacing.id;
+    meta._templateSnapshot = spacing;
+  }
   const r = parsed.revisions;
   if (r) {
     meta._revisionMode = r.mode;
@@ -259,6 +272,26 @@ export function fdxMetadata(parsed: ReturnType<typeof parseFDXFull>): Record<str
   if (numbering) {
     meta._sceneNumbersVisible = numbering.visible;
     meta._sceneNumbersLocked = numbering.locked;
+  }
+  if (parsed.beats?.length) meta._beats = parsed.beats;
+  if (parsed.beatColumns?.length) meta._beatColumns = parsed.beatColumns;
+  if (parsed.tagCategories?.length) {
+    const categories = new Map(DEFAULT_TAG_CATEGORIES.map(category => [category.id, category]));
+    for (const { catId, name, color } of parsed.tagCategories) {
+      categories.set(catId, { id: catId, name, color, isBuiltIn: categories.get(catId)?.isBuiltIn ?? false });
+    }
+    meta._tagCategories = [...categories.values()];
+  }
+  if (parsed.tagItems?.length) {
+    meta._tags = parsed.tagItems.map(({ tagId, catId, label }) => ({
+      id: tagId, categoryId: catId, name: label, text: label, notes: '', sceneId: null, elementType: '', createdAt: '',
+    }));
+  }
+  const highlights = new Map(parsed.characterHighlighting?.map(item => [item.name.toUpperCase(), item]));
+  const cast = new Map(parsed.castList?.map(item => [item.name.toUpperCase(), item]));
+  const names = new Set([...cast.keys(), ...highlights.keys()]);
+  if (names.size) {
+    meta._characterProfiles = [...names].map(name => ({ name, ...savedProfileFields({ ...cast.get(name), ...highlights.get(name) }) }));
   }
   // Any app setting in a saved payload marks it as written by OpenDraft, and
   // one with no spacing key is then taken for a script from before the
@@ -297,12 +330,11 @@ export function applyImportedLayout(layout?: Partial<PageLayout>): void {
 }
 
 /** Apply the page layout, beats and cast an .fdx carries alongside its text. */
-function applyFdxSideEffects(parsed: ReturnType<typeof parseFDXFull>): void {
+function applyFdxSideEffects(parsed: ReturnType<typeof parseFDXFull>, meta: FDXSavedMetadata): void {
   const store = useEditorStore.getState();
 
   // Revisions and scene numbering: what fdxMetadata() reads, put into the
   // store exactly as reopening a saved script would.
-  const meta = fdxMetadata(parsed);
   if (meta._revisionHistory) restoreRevisionState(meta);
   if (typeof meta._sceneNumbersVisible === 'boolean') store.setSceneNumbersVisible(meta._sceneNumbersVisible);
   if (typeof meta._sceneNumbersLocked === 'boolean') store.setSceneNumbersLocked(meta._sceneNumbersLocked);
@@ -313,23 +345,9 @@ function applyFdxSideEffects(parsed: ReturnType<typeof parseFDXFull>): void {
     store.setBeats(parsed.beats);
     if (parsed.beatColumns.length > 0) store.setBeatColumns(parsed.beatColumns);
   }
-
-  if (parsed.castList.length > 0 || parsed.characterHighlighting.length > 0) {
-    const highlightMap = new Map(parsed.characterHighlighting.map((h) => [h.name.toUpperCase(), h]));
-    for (const member of parsed.castList) {
-      const hl = highlightMap.get(member.name.toUpperCase());
-      store.upsertCharacterProfile(member.name, {
-        description: member.description,
-        color: hl?.color || '',
-        highlighted: hl?.highlighted || false,
-      });
-      highlightMap.delete(member.name.toUpperCase());
-    }
-    // Highlights for characters with no cast-list entry of their own.
-    for (const [, hl] of highlightMap) {
-      store.upsertCharacterProfile(hl.name, { color: hl.color, highlighted: hl.highlighted });
-    }
-  }
+  if (meta._tagCategories) store.setTagCategories(meta._tagCategories);
+  if (meta._tags) store.setTags(meta._tags);
+  if (meta._characterProfiles) store.setCharacterProfiles(meta._characterProfiles);
 }
 
 /**
@@ -497,21 +515,12 @@ async function parseScreenplayImportInternal(
 
   if (ext === 'fdx') {
     const parsed = parseFDXFull(text);
-    // Line spacing travels as the script's own format, as a Fade In file's
-    // element rules do. Single-spaced files — nearly all — get none.
-    const spacingFormat = parsed.lineSpacing ? importedLineSpacingFormat(parsed.lineSpacing) : null;
     const metadata = fdxMetadata(parsed);
-    if (spacingFormat) {
-      metadata._templateId = spacingFormat.id;
-      metadata._templateSnapshot = spacingFormat;
-      // Any app setting marks a payload as OpenDraft's; say it is a new one,
-      // as fdxMetadata does, or it would be taken for a pre-2-line script.
-      metadata._sceneHeadingSpaceBefore = null;
-    }
+    const spacingFormat = metadata._templateSnapshot;
     if (hydrateStores) {
       resetStoresForImport();
       usePluginDataStore.getState().setAll(parsed.pluginData);
-      applyFdxSideEffects(parsed);
+      applyFdxSideEffects(parsed, metadata);
       applyDocumentFont(parsed.documentFont);
       if (spacingFormat && !useFormattingTemplateStore.getState().restoreDocumentTemplate(spacingFormat.id, spacingFormat)) {
         console.warn('[import] the .fdx line spacing could not be applied; the script opens single-spaced');
@@ -557,15 +566,26 @@ async function parseScreenplayImportInternal(
   // data rides in a boneyard block of its own, taken out before parsing.
   const { text: fountainText, data: pluginData } = extractFountainPluginData(text);
   const doc = parseFountain(fountainText);
+  const numbering = importedSceneNumbering(doc);
+  const metadata: Record<string, unknown> = {};
+  if (numbering) {
+    metadata._sceneNumbersVisible = numbering.visible;
+    metadata._sceneNumbersLocked = numbering.locked;
+  }
+  if (hasPluginData(pluginData)) metadata._pluginData = pluginData;
+  if (Object.keys(metadata).length) metadata._sceneHeadingSpaceBefore = null;
   if (hydrateStores) {
     resetStoresForImport();
     usePluginDataStore.getState().setAll(pluginData);
+    if (numbering) {
+      const store = useEditorStore.getState();
+      store.setSceneNumbersVisible(numbering.visible);
+      store.setSceneNumbersLocked(numbering.locked);
+    }
   }
   return {
     doc, title: '', formatLabel, warnings: [],
-    // With metadata the payload reads as OpenDraft's, so it says it is a new
-    // script, as fdxMetadata does, or it would be taken for a pre-2-line one.
-    ...(hasPluginData(pluginData) ? { metadata: { _pluginData: pluginData, _sceneHeadingSpaceBefore: null } } : {}),
+    metadata,
   };
 }
 

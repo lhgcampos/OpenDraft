@@ -9,7 +9,7 @@
  * this resolves to null at once. Any failure also resolves to null: a missing
  * fallback font must never stop an export.
  */
-import { isDesktopTauri } from '../services/platform';
+import { isDesktopApp } from '../services/platform';
 
 /**
  * Bytes of an installed TrueType font that covers every visible character of
@@ -22,9 +22,9 @@ export async function systemFontForText(
   italic: boolean,
 ): Promise<Uint8Array | null> {
   try {
-    if (!isDesktopTauri()) return null;
+    if (!isDesktopApp()) return null;
     if (!text || !text.trim()) return null;
-    const { invoke } = await import('@tauri-apps/api/core');
+    const { invoke } = await import('../desktop/bridge');
     const result = await invoke<number[] | ArrayBuffer | Uint8Array | null>('system_font_for_text', {
       text,
       bold,

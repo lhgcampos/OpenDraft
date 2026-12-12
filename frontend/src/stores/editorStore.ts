@@ -776,9 +776,9 @@ export interface CharacterVoice {
  * used to copy the fields one by one, and a field missing from their list was
  * silently dropped on open — then gone for good at the next save.
  */
-export function savedProfileFields(prof: Record<string, unknown>): Partial<Omit<CharacterProfile, 'name'>> {
+export function savedProfileFields(prof: Record<string, unknown>): Omit<CharacterProfile, 'name'> {
   const str = (v: unknown) => (typeof v === 'string' ? v : '');
-  const fields: Partial<Omit<CharacterProfile, 'name'>> = {
+  const fields: Omit<CharacterProfile, 'name'> = {
     description: str(prof.description),
     color: str(prof.color),
     highlighted: prof.highlighted === true,
@@ -1407,9 +1407,9 @@ export const useEditorStore = create<EditorState>()(skipUnchanged((set, get) => 
   setDocumentTitle: (title) => {
     set({ documentTitle: title });
     // Update native window title on desktop so macOS Window menu shows file names
-    import('../services/platform').then(({ isDesktopTauri }) => {
-      if (!isDesktopTauri()) return;
-      import('@tauri-apps/api/core').then(({ invoke }) => {
+    import('../services/platform').then(({ isDesktopApp }) => {
+      if (!isDesktopApp()) return;
+      import('../desktop/bridge').then(({ invoke }) => {
         invoke('set_window_title', { title: title || '' }).catch(() => {});
       }).catch(() => {});
     });

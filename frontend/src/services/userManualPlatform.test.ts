@@ -4,7 +4,7 @@ const platform = vi.hoisted(() => ({ os: 'unknown' as string, tauri: false }));
 vi.mock('./platform', () => ({
   getOS: () => platform.os,
   hidesOtherMobilePlatforms: () => platform.tauri && (platform.os === 'ios' || platform.os === 'macos'),
-  isMobileTauri: () => platform.tauri && (platform.os === 'ios' || platform.os === 'android'),
+  isNativeMobile: () => platform.tauri && (platform.os === 'ios' || platform.os === 'android'),
 }));
 
 import { dropOtherPlatformText } from './userManual';

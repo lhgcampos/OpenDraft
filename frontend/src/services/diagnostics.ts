@@ -8,7 +8,7 @@
 
 import { getCompatEntries } from './compat';
 import { useStorageStatusStore } from '../stores/storageStatusStore';
-import { isDesktopTauri } from './platform';
+import { isDesktopApp } from './platform';
 import { readAppVersion } from './appVersion';
 import { getLastFileFailure, formatFileFailure, type FileFailure } from './fileDiagnostics';
 import { collectFoldDiagnostics, type FoldDiagnostics } from './foldDiagnostics';
@@ -80,9 +80,9 @@ export async function collectDiagnostics(): Promise<DiagnosticsReport> {
 
   let appDataDir: string | null = null;
   let sqliteDbPath: string | null = null;
-  if (isDesktopTauri()) {
+  if (isDesktopApp()) {
     try {
-      const path = await import('@tauri-apps/api/path');
+      const path = await import('../desktop/paths');
       appDataDir = await path.appDataDir();
       sqliteDbPath = appDataDir ? `${appDataDir.replace(/[\\/]+$/, '')}/opendraft.db` : null;
     } catch (err) {

@@ -17,8 +17,8 @@ import { printRoute } from './platform';
 function pose(userAgent: string, maxTouchPoints: number, tauri: boolean) {
   Object.defineProperty(navigator, 'userAgent', { value: userAgent, configurable: true });
   Object.defineProperty(navigator, 'maxTouchPoints', { value: maxTouchPoints, configurable: true });
-  if (tauri) (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
-  else delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+  if (tauri) (window as unknown as Record<string, unknown>).openDraftDesktop = {};
+  else delete (window as unknown as Record<string, unknown>).openDraftDesktop;
 }
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_6 like Mac OS X) AppleWebKit/605.1.15';
@@ -32,11 +32,11 @@ const ANDROID = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36';
 const original = {
   ua: navigator.userAgent,
   touch: navigator.maxTouchPoints,
-  tauri: (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__,
+  tauri: (window as unknown as Record<string, unknown>).openDraftDesktop,
 };
 afterEach(() => {
   pose(original.ua, original.touch, false);
-  if (original.tauri) (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = original.tauri;
+  if (original.tauri) (window as unknown as Record<string, unknown>).openDraftDesktop = original.tauri;
 });
 
 describe('printRoute', () => {

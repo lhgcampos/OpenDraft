@@ -13,17 +13,17 @@
  * those commands (src-tauri/capabilities/desktop.json), so a call that slips
  * past this is refused with an error rather than taking the app down.
  */
-import type { Monitor } from '@tauri-apps/api/window';
-import { isMobileTauri, isTauri } from './platform';
+import type { Monitor } from '../desktop/window';
+import { isNativeMobile, isNativeApp } from './platform';
 
 /** True only in the desktop app, where monitor queries are safe. */
 export function canQueryMonitors(): boolean {
-  return isTauri() && !isMobileTauri();
+  return isNativeApp() && !isNativeMobile();
 }
 
 /** The displays, in the desktop app; none anywhere else. */
 export async function availableMonitorsOnDesktop(): Promise<Monitor[]> {
   if (!canQueryMonitors()) return [];
-  const { availableMonitors } = await import('@tauri-apps/api/window');
+  const { availableMonitors } = await import('../desktop/window');
   return availableMonitors();
 }

@@ -13,7 +13,7 @@ import {
   useSettingsStore, BACKUP_INTERVAL_OPTIONS, BACKUP_RETENTION_OPTIONS,
 } from '../stores/settingsStore';
 import { useBackupStatusStore } from '../stores/backupStatusStore';
-import { isDesktopTauri } from '../services/platform';
+import { isDesktopApp } from '../services/platform';
 import { isUnderOneDrive } from '../services/diagnostics';
 import {
   probeBackupFolder, listSnapshots, revealSnapshot, pickBackupFolder,
@@ -45,7 +45,7 @@ const BackupSettingsSection: React.FC = () => {
   const lastError = useBackupStatusStore((s) => s.lastError);
 
   const supported = backupsSupported();
-  const desktop = isDesktopTauri();
+  const desktop = isDesktopApp();
   const canReveal = supportsRevealBackup();
   const [folderStatus, setFolderStatus] = useState<'unknown' | 'ok' | 'missing' | 'unwritable'>('unknown');
   const [folderDetail, setFolderDetail] = useState('');
@@ -104,7 +104,7 @@ const BackupSettingsSection: React.FC = () => {
 
   const handleUseDefault = useCallback(async () => {
     try {
-      const { documentDir, join } = await import('@tauri-apps/api/path');
+      const { documentDir, join } = await import('../desktop/paths');
       const dir = await join(await documentDir(), 'OpenDraft Backups');
       // Not created here — it appears when the first snapshot is written, so
       // enabling and then changing your mind leaves nothing behind.
@@ -116,7 +116,7 @@ const BackupSettingsSection: React.FC = () => {
 
   const handleCreateFolder = useCallback(async () => {
     try {
-      const { invoke } = await import('@tauri-apps/api/core');
+      const { invoke } = await import('../desktop/bridge');
       await invoke('ensure_dir', { path: backupFolder });
       await refreshFolder(backupFolder);
       showToast(t('backupSettings.folderCreated'), 'success');

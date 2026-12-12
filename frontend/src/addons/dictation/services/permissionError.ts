@@ -1,4 +1,4 @@
-import { getOS, isTauri } from '../../../services/platform';
+import { getOS, isNativeApp } from '../../../services/platform';
 import { t } from '../../../i18n';
 
 /** Turn denied microphone/speech permission into an action the writer can take. */
@@ -16,7 +16,7 @@ export function permissionErrorMessage(error: unknown): string | null {
   ) {
     return null;
   }
-  if (isTauri()) {
+  if (isNativeApp()) {
     const os = getOS();
     if (os === 'macos') {
       return t('addons:dictation.permission.macos');

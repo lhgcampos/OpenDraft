@@ -26,7 +26,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../services/api';
-import { isTauri } from '../services/platform';
+import { isNativeApp } from '../services/platform';
 import { fetchPictureObjectUrl } from '../utils/imageAsset';
 import { getScratchObjectUrl, getScratchUrlSync } from '../services/scratchAssets';
 
@@ -60,7 +60,7 @@ export function useImageSrc(attrs: ImageSrcAttrs): ImageSrcResult {
       const url = getScratchUrlSync(scratchId);
       if (url) return url;
     }
-    if (assetId && projectId && isTauri()) {
+    if (assetId && projectId && isNativeApp()) {
       try {
         return api.getAssetUrl(projectId, assetId, filename || undefined);
       } catch {

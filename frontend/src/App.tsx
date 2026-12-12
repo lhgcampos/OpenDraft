@@ -1,3 +1,4 @@
+import { onlineServicesEnabled } from './services/onlinePolicy';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import ExternalSaveReview from './components/ExternalSaveReview';
 import { Routes, Route, useLocation } from 'react-router-dom';
@@ -34,6 +35,7 @@ import { SyncIssuesPanel } from './components/SyncIssues';
 
 function App() {
   useSyncExternalStore(pluginRegistry.subscribe, pluginRegistry.getRevision, pluginRegistry.getRevision);
+  const online = onlineServicesEnabled();
   const pluginRoutes = pluginRegistry.getRoutes();
   const { pathname } = useLocation();
   const wasInEditor = useRef(false);
@@ -42,11 +44,11 @@ function App() {
   // web view navigate to it (and lose the app). See utils/fileDropGuard.
   useEffect(() => installFileDropGuard(window), []);
   useEffect(() => {
-    if (wasInEditor.current && isProjectsScreen(pathname)) {
+    if (online && wasInEditor.current && isProjectsScreen(pathname)) {
       considerReviewOnProjects(() => isProjectsScreen(window.location.pathname));
     }
     wasInEditor.current = isEditorScreen(pathname);
-  }, [pathname]);
+  }, [online, pathname]);
 
   // Plugins can swap built-in route components without
   // forking this file. Each lookup returns the registered override or
@@ -61,18 +63,18 @@ function App() {
   return (
     <>
       <DemoBanner />
-      <UpdateBanner />
+      {online && <UpdateBanner />}
       <Routes>
         <Route path="/" element={<ScreenplayEditor />} />
-        <Route path="/verify" element={<VerifyEmailRoute />} />
-        <Route path="/reset-password" element={<ResetPasswordRoute />} />
-        <Route path="/read/:token" element={<ReaderPage />} />
+        {online && <Route path="/verify" element={<VerifyEmailRoute />} />}
+        {online && <Route path="/reset-password" element={<ResetPasswordRoute />} />}
+        {online && <Route path="/read/:token" element={<ReaderPage />} />}
         <Route path="/projects" element={<ProjectListC />} />
         <Route path="/project/:projectId" element={<ProjectViewC />} />
         <Route path="/project/:projectId/edit/:scriptId" element={<ScreenplayEditor />} />
         <Route path="/project/:projectId/treatment/:scriptId" element={<TreatmentEditor />} />
         <Route path="/project/:projectId/history/:scriptId/:commitHash" element={<ScreenplayEditor />} />
-        <Route path="/collab/:collabToken" element={<ScreenplayEditor />} />
+        {online && <Route path="/collab/:collabToken" element={<ScreenplayEditor />} />}
         <Route path="/settings" element={<SettingsPageC />} />
         {pluginRoutes.map((r) => (
           <Route key={r.path} path={r.path} element={<r.component />} />
@@ -80,14 +82,14 @@ function App() {
       </Routes>
       <ExternalSaveReview />
       <Toast />
-      <AuthGate />
-      <AuthBootstrap />
+      {online && <AuthGate />}
+      {online && <AuthBootstrap />}
       <StorageFallbackDialog />
       <SaveErrorDialog />
       <OneDriveWarningDialog />
       <LinkedFileSync />
       <PdfImportPreviewHost />
-      <SyncIssuesPanel />
+      {online && <SyncIssuesPanel />}
     </>
   );
 }

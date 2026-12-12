@@ -2,11 +2,9 @@
 /**
  * Offline user manual.
  *
- * The manual lives in the repo under user-manual/ and is deliberately NOT
- * bundled into the app — it would add several megabytes to every build and go
- * stale between releases. Instead the app downloads it from GitHub on demand,
- * stores it in IndexedDB, and reads it from there forever after, so the manual
- * works with no network once it has been fetched a first time.
+ * The desktop package contains the manual under user-manual/. In a browser
+ * the viewer downloads the same content on demand. Each host indexes its copy
+ * in IndexedDB for search and offline reading.
  *
  * What gets stored: each page's sanitised content HTML, its plain text (for
  * search), every screenshot it references, and the manual's own stylesheet —
@@ -18,13 +16,17 @@
  */
 
 import DOMPurify from 'dompurify';
-import { getOS, hidesOtherMobilePlatforms, isMobileTauri } from './platform';
+import { getOS, hidesOtherMobilePlatforms, isNativeMobile } from './platform';
+import { onlineServicesEnabled } from './onlinePolicy';
 
 const REPO = 'Proteus-Technologies-Private-Limited/OpenDraft';
 const BRANCH = 'main';
 /** raw.githubusercontent serves the manual source with permissive CORS. */
 const RAW_BASE = `https://raw.githubusercontent.com/${REPO}/${BRANCH}/`;
-const MANUAL_BASE = `${RAW_BASE}user-manual/`;
+
+function manualUrl(path: string): string {
+  return `${onlineServicesEnabled() ? RAW_BASE : '/'}${path}`;
+}
 
 /** The published manual, for the "open in browser" escape hatch. */
 export const MANUAL_WEB_URL =
@@ -235,9 +237,9 @@ async function fetchText(url: string, what: string): Promise<string> {
   try {
     res = await fetch(url, { cache: 'no-store' });
   } catch (err) {
-    throw new Error(`Could not reach GitHub to download ${what}. Check your connection.`);
+    throw new Error(`Could not load ${what}.`, { cause: err });
   }
-  if (!res.ok) throw new Error(`GitHub returned ${res.status} for ${what}.`);
+  if (!res.ok) throw new Error(`Reading ${what} returned ${res.status}.`);
   return res.text();
 }
 
@@ -245,10 +247,10 @@ async function fetchBlob(url: string, what: string): Promise<Blob> {
   let res: Response;
   try {
     res = await fetch(url, { cache: 'no-store' });
-  } catch {
-    throw new Error(`Could not reach GitHub to download ${what}.`);
+  } catch (err) {
+    throw new Error(`Could not load ${what}.`, { cause: err });
   }
-  if (!res.ok) throw new Error(`GitHub returned ${res.status} for ${what}.`);
+  if (!res.ok) throw new Error(`Reading ${what} returned ${res.status}.`);
   return res.blob();
 }
 
@@ -263,7 +265,7 @@ async function fetchBlob(url: string, what: string): Promise<Blob> {
  * keeps both.
  */
 export function dropOtherPlatformText(root: ParentNode): void {
-  const hidden = hidesOtherMobilePlatforms() ? 'android' : isMobileTauri() && getOS() === 'android' ? 'apple' : null;
+  const hidden = hidesOtherMobilePlatforms() ? 'android' : isNativeMobile() && getOS() === 'android' ? 'apple' : null;
   if (!hidden) return;
   root.querySelectorAll(`[data-platform="${hidden}"]`).forEach((el) => el.remove());
 }
@@ -344,16 +346,34 @@ export async function getManualStylesheet(): Promise<string | null> {
   return rec?.css || null;
 }
 
-/** Fetch the page list from GitHub. Falls back to the built-in list. */
+/** Fetch the page list from the host's manual. Falls back to the built-in list. */
 export async function fetchManifest(): Promise<ManualManifest> {
   try {
-    const raw = await fetchText(`${MANUAL_BASE}manifest.json`, 'the manual index');
+    const raw = await fetchText(manualUrl('user-manual/manifest.json'), 'the manual index');
     const parsed = JSON.parse(raw) as ManualManifest;
     if (Array.isArray(parsed?.pages) && parsed.pages.length > 0) return parsed;
     throw new Error('empty manifest');
   } catch {
     return { version: 'fallback', pages: FALLBACK_PAGES };
   }
+}
+
+let bundledInstall: Promise<ManualStatus> | undefined;
+
+/** Index the bundled manual once per release and share concurrent opens. */
+export function prepareManual(): Promise<ManualStatus> {
+  if (onlineServicesEnabled()) return getManualStatus();
+  bundledInstall ??= (async () => {
+    const status = await getManualStatus();
+    const manifest = await fetchManifest();
+    return status.installed && status.version === manifest.version
+      ? status
+      : downloadManual(undefined, manifest);
+  })().catch((error) => {
+    bundledInstall = undefined;
+    throw error;
+  });
+  return bundledInstall;
 }
 
 export async function getManualStatus(): Promise<ManualStatus> {
@@ -399,8 +419,11 @@ export async function getCachedImage(path: string): Promise<Blob | null> {
  * arrived. Images that 404 are skipped rather than failing the install; a
  * missing screenshot is not worth losing the text over.
  */
-export async function downloadManual(onProgress?: (p: ManualProgress) => void): Promise<ManualStatus> {
-  const manifest = await fetchManifest();
+export async function downloadManual(
+  onProgress?: (p: ManualProgress) => void,
+  manifest?: ManualManifest,
+): Promise<ManualStatus> {
+  manifest ??= await fetchManifest();
   const images = new Set<string>();
   const pages: StoredPage[] = [];
   const total = manifest.pages.length;
@@ -408,7 +431,7 @@ export async function downloadManual(onProgress?: (p: ManualProgress) => void): 
   for (let i = 0; i < manifest.pages.length; i++) {
     const page = manifest.pages[i];
     onProgress?.({ done: i, total, label: page.title });
-    const raw = await fetchText(MANUAL_BASE + page.slug, `"${page.title}"`);
+    const raw = await fetchText(manualUrl(`user-manual/${page.slug}`), `"${page.title}"`);
     const { html, text } = extractPage(raw, images);
     if (!html) throw new Error(`"${page.title}" arrived empty — the manual may have moved.`);
     pages.push({ ...page, html, text });
@@ -421,7 +444,7 @@ export async function downloadManual(onProgress?: (p: ManualProgress) => void): 
     const path = imagePaths[i];
     onProgress?.({ done: total, total, label: `Images (${i + 1} of ${imagePaths.length})` });
     try {
-      const blob = await fetchBlob(RAW_BASE + path, path);
+      const blob = await fetchBlob(manualUrl(path), path);
       stored.push({ path, blob });
       bytes += blob.size;
     } catch {
@@ -434,7 +457,7 @@ export async function downloadManual(onProgress?: (p: ManualProgress) => void): 
   let css = '';
   try {
     onProgress?.({ done: total, total, label: 'Stylesheet' });
-    css = adaptStylesheet(await fetchText(`${MANUAL_BASE}style.css`, 'the manual stylesheet'));
+    css = adaptStylesheet(await fetchText(manualUrl('user-manual/style.css'), 'the manual stylesheet'));
     bytes += css.length;
   } catch {
     // fall through with no stylesheet
@@ -480,10 +503,11 @@ export async function removeManual(): Promise<void> {
  * false when offline, so being offline never nags the user to update.
  */
 export async function isUpdateAvailable(): Promise<boolean> {
+  if (!onlineServicesEnabled()) return false;
   const status = await getManualStatus();
   if (!status.installed || !status.version || status.version === 'fallback') return false;
   try {
-    const raw = await fetchText(`${MANUAL_BASE}manifest.json`, 'the manual index');
+    const raw = await fetchText(manualUrl('user-manual/manifest.json'), 'the manual index');
     const remote = JSON.parse(raw) as ManualManifest;
     return !!remote?.version && remote.version !== status.version;
   } catch {

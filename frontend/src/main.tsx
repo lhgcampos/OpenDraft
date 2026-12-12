@@ -1,9 +1,10 @@
+import { onlineServicesEnabled } from './services/onlinePolicy';
 // First: plugins compiled in at build time (OPENDRAFT_PLUGINS, see
 // vite.plugins.ts) must be registered before anything renders. Empty unless set.
 import 'virtual:opendraft-plugins';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter } from 'react-router-dom';
+import { BrowserRouter, HashRouter } from 'react-router-dom';
 import App from './App.tsx';
 import { initStorage } from './services/api';
 import { startOfflineCloudSync } from './services/offlineCloud';
@@ -11,7 +12,7 @@ import { startDeviceProjectSync } from './services/deviceProjectSync';
 import { initScratchAssets } from './services/scratchAssets';
 import { scheduleScratchSweep } from './services/scratchSweep';
 import { initDemoInfo } from './services/demoInfo';
-import { getOS, isTauri } from './services/platform';
+import { getOS, isNativeApp } from './services/platform';
 import { isPhoneDevice, watchPhoneDevice, PHONE_DEVICE_CHANGE_EVENT } from './utils/phoneDevice';
 import { useEditorStore } from './stores/editorStore';
 import { initCustomFonts } from './services/customFonts';
@@ -124,8 +125,8 @@ async function init() {
   // native side to report the hinge (iOS 27.1+, foldable iPhones). Its reports
   // arrive as NATIVE_FOLD_EVENT, which the watcher above already listens for;
   // elsewhere the command answers false and nothing changes.
-  if (platformOS === 'ios' && isTauri()) {
-    void import('@tauri-apps/api/core')
+  if (platformOS === 'ios' && isNativeApp()) {
+    void import('./desktop/bridge')
       .then(({ invoke }) => invoke<boolean>('fold_watch_start'))
       .catch((error) => console.error('[fold] Could not start native posture reports:', error));
   }
@@ -141,7 +142,7 @@ async function init() {
   // Only the native app has iPadOS window controls drawn over it — a Split
   // View Safari tab showing the web build has the browser's chrome instead,
   // and would get an indented menu bar for a control that is not there.
-  if (platformOS === 'ios' && isTauri()) trackIpadWindowMode();
+  if (platformOS === 'ios' && isNativeApp()) trackIpadWindowMode();
 
   // Track the visual viewport height as a CSS variable so dialogs/overlays can
   // shrink when the soft keyboard appears. Android WebView's `dvh` unit is
@@ -262,8 +263,10 @@ async function init() {
   // initStorage() handles its own timeout and fallback internally —
   // no additional wrapping needed here.
   await initStorage();
-  startOfflineCloudSync();
-  startDeviceProjectSync();
+  if (onlineServicesEnabled()) {
+    startOfflineCloudSync();
+    startDeviceProjectSync();
+  }
 
   // Where images go for a document that has no project yet, so the bytes never
   // sit inside the document (and never inside a recovery snapshot). Awaited:
@@ -297,12 +300,12 @@ async function init() {
   // Browser only: the apps keep scripts in local SQLite and need no server at
   // launch, so this would be a request to open-draft.com on every start (and a
   // 10 s timeout offline). Both dialogs fetch the flag themselves when opened.
-  if (!isTauri()) initDemoInfo().catch(() => {});
+  if (onlineServicesEnabled()) initDemoInfo().catch(() => {});
 
   // Set initial native window title on desktop (for macOS Window menu)
-  import('./services/platform').then(({ isDesktopTauri }) => {
-    if (!isDesktopTauri()) return;
-    import('@tauri-apps/api/core').then(({ invoke }) => {
+  import('./services/platform').then(({ isDesktopApp }) => {
+    if (!isDesktopApp()) return;
+    import('./desktop/bridge').then(({ invoke }) => {
       invoke('set_window_title', { title: 'Untitled Screenplay' }).catch(() => {});
     });
   });
@@ -329,11 +332,12 @@ async function init() {
   // index.html.
   (window as any).__odBooted = true;
 
+  const AppRouter = isNativeApp() ? HashRouter : BrowserRouter;
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <BrowserRouter>
+      <AppRouter>
         <App />
-      </BrowserRouter>
+      </AppRouter>
     </StrictMode>,
   );
 }

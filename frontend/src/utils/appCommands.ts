@@ -10,6 +10,7 @@
  */
 
 export const APP_COMMAND_EVENT = 'opendraft:app-command';
+export const REPLACE_DOCUMENT_EVENT = 'opendraft:replace-document';
 
 export type AppCommand =
   | 'new-script'
@@ -25,4 +26,9 @@ export type AppCommand =
 
 export function requestAppCommand(command: AppCommand): void {
   window.dispatchEvent(new CustomEvent<AppCommand>(APP_COMMAND_EVENT, { detail: command }));
+}
+
+/** The menu bar applies its ordinary Save / Discard / Cancel workflow. */
+export function requestDocumentReplacement(replace: () => void): void {
+  window.dispatchEvent(new CustomEvent(REPLACE_DOCUMENT_EVENT, { detail: replace }));
 }

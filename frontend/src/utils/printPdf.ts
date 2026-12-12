@@ -94,14 +94,14 @@ async function printInFrame(bytes: Uint8Array): Promise<void> {
  * one, because that is the only place the file scope permits.
  */
 async function printByOpening(bytes: Uint8Array, filename: string): Promise<void> {
-  const { mkdir, writeFile, BaseDirectory } = await import('@tauri-apps/plugin-fs');
+  const { mkdir, writeFile, BaseDirectory } = await import('../desktop/files');
   const dir = 'print';
   await mkdir(dir, { baseDir: BaseDirectory.AppData, recursive: true });
   const relative = `${dir}/${filename}`;
   await writeFile(relative, bytes, { baseDir: BaseDirectory.AppData });
 
-  const { appDataDir, join } = await import('@tauri-apps/api/path');
-  const { openPath } = await import('@tauri-apps/plugin-opener');
+  const { appDataDir, join } = await import('../desktop/paths');
+  const { openPath } = await import('../desktop/opener');
   await openPath(await join(await appDataDir(), relative));
 }
 
@@ -150,7 +150,7 @@ export async function printPDFOnRoute(
     return 'share-sheet';
   }
   if (route === 'android-print-service') {
-    const { invoke } = await import('@tauri-apps/api/core');
+    const { invoke } = await import('../desktop/bridge');
     await invoke('android_print_pdf', { filename, contents: Array.from(bytes) });
     return 'printed';
   }

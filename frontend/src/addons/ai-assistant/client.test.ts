@@ -10,8 +10,8 @@ import {
   type AiSettings,
 } from './client';
 
-// The LAN rule only applies to the desktop app, so keep isTauri deterministic.
-vi.mock('../../services/platform', () => ({ isTauri: () => true }));
+// The LAN rule only applies to the desktop app, so keep isNativeApp deterministic.
+vi.mock('../../services/platform', () => ({ isNativeApp: () => true }));
 
 describe('normalizeBaseUrl', () => {
   it('drops trailing slashes', () => {

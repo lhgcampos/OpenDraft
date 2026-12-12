@@ -1,3 +1,4 @@
+import { onlineServicesEnabled } from '../services/onlinePolicy';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { ModalOverlay } from './ModalOverlay';
 import { FaCloud, FaDesktop, FaPlus } from 'react-icons/fa';
@@ -103,7 +104,7 @@ const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [isTyping, setIsTyping] = useState(false);  // true when user is actively typing to filter
   const [destination, setDestination] = useState<SaveDestination>(
-    WEB_ONLY_CLOUD ? 'cloud' : (defaultDestination ?? 'local'),
+    !onlineServicesEnabled() ? 'local' : WEB_ONLY_CLOUD ? 'cloud' : (defaultDestination ?? 'local'),
   );
   const fileInputRef = useRef<HTMLInputElement>(null);
   const comboRef = useRef<HTMLDivElement>(null);
@@ -379,7 +380,7 @@ const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
         <div className="dialog-body">
           <ImportedSourceNotice />
 
-          {!WEB_ONLY_CLOUD && (
+          {onlineServicesEnabled() && !WEB_ONLY_CLOUD && (
             <div className="dialog-row" style={{ marginBottom: 12 }}>
               <label>{t('saveAs.saveTo')}</label>
               <div className="open-file-source-tabs" role="tablist">

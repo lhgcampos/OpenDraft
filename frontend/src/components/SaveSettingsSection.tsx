@@ -10,7 +10,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useSettingsStore, AUTO_SAVE_INTERVAL_OPTIONS } from '../stores/settingsStore';
 import { supportsOpenInPlace } from '../utils/fileOps';
-import { isDesktopTauri } from '../services/platform';
+import { isDesktopApp } from '../services/platform';
 import { isUnderOneDrive } from '../services/diagnostics';
 import {
   LINKED_FILE_FORMATS, LINKED_FORMAT_LABELS, normalizeLinkedFormat,
@@ -35,7 +35,7 @@ const SaveSettingsSection: React.FC = () => {
   } = useSettingsStore();
 
   const filesSupported = supportsOpenInPlace();
-  const desktop = isDesktopTauri();
+  const desktop = isDesktopApp();
   const fileMenuLabel = desktop ? t('saving.menuOpenFileFromDisk') : t('saving.menuOpenFromFiles');
 
   // A value set by hand (or by an older build) that is not one of the options
@@ -52,7 +52,7 @@ const SaveSettingsSection: React.FC = () => {
   const probeFolder = useCallback(async (path: string) => {
     if (!desktop || !path) { setFolderStatus('unknown'); return; }
     try {
-      const { invoke } = await import('@tauri-apps/api/core');
+      const { invoke } = await import('../desktop/bridge');
       const probe = await invoke<{ exists: boolean; writable: boolean; error?: string | null }>('probe_directory', { path });
       if (!probe.exists) { setFolderStatus('missing'); setFolderDetail(probe.error || t('saving.folderNotFoundDetail')); return; }
       if (!probe.writable) { setFolderStatus('unwritable'); setFolderDetail(probe.error || t('saving.folderNotWritableDetail')); return; }
@@ -81,7 +81,7 @@ const SaveSettingsSection: React.FC = () => {
 
   const createFolder = useCallback(async () => {
     try {
-      const { invoke } = await import('@tauri-apps/api/core');
+      const { invoke } = await import('../desktop/bridge');
       await invoke('ensure_dir', { path: defaultProjectFolder });
       await probeFolder(defaultProjectFolder);
     } catch (err) {

@@ -21,13 +21,13 @@ import { writeClipboard, pasteIntoEditor, pasteWithoutFormatting } from './clipb
 let os: 'ios' | 'macos' = 'macos';
 /** Set per test: inside Tauri a refused read falls through to the platform. */
 let tauri = false;
-vi.mock('../services/platform', () => ({ getOS: () => os, isTauri: () => tauri }));
+vi.mock('../services/platform', () => ({ getOS: () => os, isNativeApp: () => tauri }));
 
 /** The native clipboard the Tauri plugin reads, when there is one. */
 let nativeText: string | null = null;
 /** The HTML flavour of that clipboard, when the clip carries one. */
 let nativeHtml: string | null = null;
-vi.mock('@tauri-apps/api/core', () => ({
+vi.mock('../desktop/bridge', async (importOriginal) => ({ ...(await importOriginal<typeof import('../desktop/bridge')>()),
   invoke: async (cmd: string) => {
     if (cmd === 'read_clipboard_html') return nativeHtml;
     if (cmd !== 'plugin:clipboard-manager|read_text') throw new Error(`unexpected ${cmd}`);

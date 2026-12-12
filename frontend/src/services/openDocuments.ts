@@ -1,3 +1,5 @@
+import { desktopBridge } from '../desktop/bridge';
+
 /**
  * Which document each window has open (issue #63).
  *
@@ -14,7 +16,7 @@
  * leaves its entry behind — so the list of open windows is asked of Tauri and
  * anything not in it is discarded.
  */
-import { isTauri } from './platform';
+import { isNativeApp } from './platform';
 
 const STORAGE_KEY = 'opendraft:open-documents';
 
@@ -37,11 +39,7 @@ export interface OpenElsewhere {
 /** This window's label, or null in a browser tab (where there is one window). */
 export function currentWindowLabel(): string | null {
   try {
-    const label = (
-      window as unknown as {
-        __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } };
-      }
-    ).__TAURI_INTERNALS__?.metadata?.currentWindow?.label;
+    const label = desktopBridge()?.label;
     return typeof label === 'string' && label.length > 0 ? label : null;
   } catch {
     return null;
@@ -118,7 +116,7 @@ export async function findWindowWithDocument(
   key: string,
 ): Promise<OpenElsewhere | null> {
   const label = currentWindowLabel();
-  if (!label || !isTauri()) return null;
+  if (!label || !isNativeApp()) return null;
 
   const entries = readEntries();
   const claims = entries.filter((e) => e.key === key && e.window !== label);
@@ -126,7 +124,7 @@ export async function findWindowWithDocument(
 
   let live: { label: string; title: string }[];
   try {
-    const { invoke } = await import('@tauri-apps/api/core');
+    const { invoke } = await import('../desktop/bridge');
     live = await invoke<{ label: string; title: string }[]>('list_windows');
   } catch (err) {
     // Without an authoritative list there is no way to tell a live claim from
@@ -204,6 +202,6 @@ export function scriptShowingNow(projectId: string, scriptId: string): boolean {
 
 /** Ask the backend to bring another window forward. */
 export async function focusWindow(label: string): Promise<void> {
-  const { invoke } = await import('@tauri-apps/api/core');
+  const { invoke } = await import('../desktop/bridge');
   await invoke('focus_window', { label });
 }

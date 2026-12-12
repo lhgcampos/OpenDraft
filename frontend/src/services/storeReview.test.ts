@@ -2,13 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./platform', () => ({
   getOS: vi.fn(() => 'ios'),
-  isMobileTauri: vi.fn(() => true),
-  isTauri: vi.fn(() => true),
+  isNativeMobile: vi.fn(() => true),
+  isNativeApp: vi.fn(() => true),
   openExternal: vi.fn(async () => undefined),
 }));
 vi.mock('./appVersion', () => ({ getAppVersion: vi.fn(() => '2.15.0') }));
 const invoke = vi.fn(async (_cmd: string) => true);
-vi.mock('@tauri-apps/api/core', () => ({ invoke: (cmd: string) => invoke(cmd) }));
+vi.mock('../desktop/bridge', () => ({
+  desktopBridge: () => undefined,
+  invoke: (cmd: string) => invoke(cmd),
+}));
 
 import * as platform from './platform';
 import {
@@ -130,13 +133,13 @@ describe('recording', () => {
   });
 
   it('records nothing on desktop or the web', () => {
-    vi.mocked(platform.isMobileTauri).mockReturnValueOnce(false);
+    vi.mocked(platform.isNativeMobile).mockReturnValueOnce(false);
     recordSession(NOW);
     expect(localStorage.getItem(KEY)).toBeNull();
-    vi.mocked(platform.isTauri).mockReturnValueOnce(false);
+    vi.mocked(platform.isNativeApp).mockReturnValueOnce(false);
     recordExport(NOW);
     expect(localStorage.getItem(KEY)).toBeNull();
-    vi.mocked(platform.isMobileTauri).mockReturnValueOnce(false);
+    vi.mocked(platform.isNativeMobile).mockReturnValueOnce(false);
     recordSavedWriting(NOW);
     expect(localStorage.getItem(KEY)).toBeNull();
   });

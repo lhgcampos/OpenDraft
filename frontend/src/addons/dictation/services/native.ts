@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '../../../desktop/bridge';
 import { t } from '../../../i18n';
 import type { RecognitionCallbacks, RecognitionSession } from './recognition';
 

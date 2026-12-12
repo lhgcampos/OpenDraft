@@ -1,3 +1,5 @@
+import { desktopBridge } from '../desktop/bridge';
+
 /**
  * The script the writer had open when the app last ran.
  *
@@ -50,11 +52,7 @@ function storageKey(): string {
   if (cachedKey !== null) return cachedKey;
   let key = STORAGE_KEY_BASE;
   try {
-    const label = (
-      window as unknown as {
-        __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } };
-      }
-    ).__TAURI_INTERNALS__?.metadata?.currentWindow?.label;
+    const label = desktopBridge()?.label;
     if (typeof label === 'string' && label.length > 0 && label !== 'main') {
       key = `${STORAGE_KEY_BASE}:${label}`;
     }

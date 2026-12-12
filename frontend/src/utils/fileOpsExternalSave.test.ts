@@ -8,13 +8,13 @@ const fake = vi.hoisted(() => ({
   clock: 1000,
 }));
 vi.mock('../services/platform', () => ({
-  isTauri: () => true,
+  isNativeApp: () => true,
   getOS: () => 'windows',
 }));
-vi.mock('@tauri-apps/plugin-dialog', () => ({
+vi.mock('../desktop/dialogs', () => ({
   save: async () => fake.destination,
 }));
-vi.mock('@tauri-apps/api/core', () => ({
+vi.mock('../desktop/bridge', async (importOriginal) => ({ ...(await importOriginal<typeof import('../desktop/bridge')>()),
   invoke: async (command: string, args: Record<string, unknown>) => {
     if (command === 'same_file_path') return args.first === args.second;
     if (command === 'stat_path') {

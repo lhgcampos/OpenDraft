@@ -18,7 +18,7 @@ import { TtsUnavailableError } from './types';
 import { WordClock, estimateDurationMs } from './wordClock';
 import { wordRanges } from './script';
 import { kokoroGenerate, kokoroVoices } from './kokoroClient';
-import { isTauri } from '../platform';
+import { requireOnlineServices } from '../onlinePolicy';
 import { t } from '../../i18n';
 
 type ProviderConfig = Pick<VoiceSettingsState,
@@ -205,26 +205,6 @@ async function describeHttpError(res: Response, name: string): Promise<string> {
   return `${provider} returned an error (${res.status})${detail ? `: ${detail}` : '.'}`;
 }
 
-/**
- * Turn what `tts_speech_server_request` answers — status (u16 BE), length of
- * the Content-Type (u16 BE), the Content-Type, then the body — into a Response.
- */
-export function unframeSpeechServerResponse(raw: ArrayBuffer | Uint8Array | number[]): Response {
-  const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw as ArrayBuffer);
-  if (bytes.length < 4) throw new Error(t('messages:tts.unreadable'));
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const status = view.getUint16(0);
-  const ctLen = view.getUint16(2);
-  if (4 + ctLen > bytes.length) throw new Error(t('messages:tts.unreadable'));
-  const contentType = new TextDecoder().decode(bytes.subarray(4, 4 + ctLen));
-  // A Response refuses a body for these, and refuses a status outside 200–599.
-  const body = status === 204 || status === 205 || status === 304 ? null : bytes.slice(4 + ctLen);
-  return new Response(body, {
-    status: status >= 200 && status <= 599 ? status : 502,
-    headers: contentType ? { 'Content-Type': contentType } : {},
-  });
-}
-
 /** How often, and how long, a busy speech server of the writer's own is waited for. */
 const COMPATIBLE_BUSY_RETRIES = 3;
 const COMPATIBLE_BUSY_WAIT_MS = 5000;
@@ -245,44 +225,15 @@ function abortable<T>(call: Promise<T>, signal?: AbortSignal | null): Promise<T>
   });
 }
 
-/**
- * A request to the writer's own speech server, made by the app rather than its
- * web view. In the app the page's origin is `tauri://localhost` on macOS and
- * iOS, and a local server may refuse a POST from an origin it does not
- * recognise — VoiceStudio does, with no setting to allow it. The app sends
- * the request the way any local client would, without one (see tts.rs).
- */
-async function fetchFromApp(url: string, init: RequestInit): Promise<Response> {
-  const { invoke } = await import('@tauri-apps/api/core');
-  const headers: Record<string, string> = {};
-  new Headers(init.headers).forEach((value, name) => { headers[name] = value; });
-  const raw = await abortable(invoke<ArrayBuffer | number[]>('tts_speech_server_request', {
-    url,
-    method: init.method || 'GET',
-    headers,
-    body: typeof init.body === 'string' ? init.body : undefined,
-  }), init.signal);
-  return unframeSpeechServerResponse(raw);
-}
-
-/**
- * fetch() with a message that says what to check when the request never got an
- * answer. `fromApp` sends it from the app instead of the web view (Tauri only).
- */
-async function request(url: string, init: RequestInit, provider: string, fromApp = false): Promise<Response> {
+async function request(url: string, init: RequestInit, provider: string): Promise<Response> {
+  requireOnlineServices();
   try {
-    return fromApp ? await fetchFromApp(url, init) : await fetch(url, init);
+    return await abortable(fetch(url, init), init.signal);
   } catch (err) {
     if ((err as Error)?.name === 'AbortError') throw err;
     console.error(`[tableRead] ${provider} request failed:`, err);
     let origin = url;
     try { origin = new URL(url).origin; } catch { /* keep the address as typed */ }
-    if (fromApp) {
-      throw new Error(
-        `Could not reach ${provider} at ${origin}${typeof err === 'string' && err ? ` (${err})` : ''}. ` +
-        'Check that it is running and that the server address is right.',
-      );
-    }
     throw new Error(
       `Could not reach ${provider} at ${origin}. Check the network connection` +
       (provider === 'the speech server' ? ', the server address, and that the server allows requests from this page (CORS).' : '.'),
@@ -328,16 +279,12 @@ export class AiEngine implements TtsEngine {
     return this.cfg.compatibleBaseUrl.trim().replace(/\/+$/, '');
   }
 
-  /** The writer's own server is asked from the app itself, never from its web view. */
-  private get fromApp(): boolean {
-    return this.provider === 'openai-compatible' && isTauri();
-  }
-
   prime(): void {
     primeAudioPlayback();
   }
 
   async listVoices(): Promise<VoiceInfo[]> {
+    requireOnlineServices();
     if (this.voiceList) return this.voiceList;
     const p = this.provider;
     let list: VoiceInfo[];
@@ -417,7 +364,7 @@ export class AiEngine implements TtsEngine {
     try {
       const res = await request(`${this.compatibleBase}/audio/voices`, {
         headers: this.key ? { Authorization: `Bearer ${this.key}` } : {},
-      }, this.providerName, this.fromApp);
+      }, this.providerName);
       if (res.ok) {
         const json = await res.json() as { voices?: unknown[] };
         const voices = parseServerVoices(json.voices);
@@ -554,7 +501,7 @@ export class AiEngine implements TtsEngine {
       headers,
       body: JSON.stringify({ model, voice, input: text, response_format: 'mp3' }),
       signal,
-    }, this.providerName, this.fromApp);
+    }, this.providerName);
     let res = await send();
     // A server on the writer's own machine often has one worker, and Table Read
     // asks for the next line while this one plays — so it answers "busy, try
@@ -582,6 +529,7 @@ export class AiEngine implements TtsEngine {
   }
 
   async speak(text: string, opts: SpeakOptions): Promise<void> {
+    requireOnlineServices();
     if (opts.signal.aborted) return;
     const voice = opts.voiceId ?? await this.defaultVoice();
     const clip = await this.fetchClip(text, voice, opts.style);

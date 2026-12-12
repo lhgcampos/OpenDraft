@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../services/api';
-import { isTauri } from '../services/platform';
+import { isNativeApp } from '../services/platform';
 
 const DISMISSED_KEY = 'opendraft:demo-banner-dismissed';
 
@@ -19,7 +19,7 @@ const DemoBanner: React.FC = () => {
 
   useEffect(() => {
     // Only applies to browser — never show on desktop or mobile apps
-    if (isTauri()) return;
+    if (isNativeApp()) return;
     if (sessionStorage.getItem(DISMISSED_KEY)) return;
 
     api.getDemoInfo()

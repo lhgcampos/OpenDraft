@@ -17,7 +17,7 @@ import {
   remove,
   mkdir,
   BaseDirectory,
-} from '@tauri-apps/plugin-fs';
+} from '../desktop/files';
 import type { ProjectInfo, ScriptMeta, ScriptResponse } from './api';
 
 const INDEX_KEY = 'opendraft:file-fallback:index';

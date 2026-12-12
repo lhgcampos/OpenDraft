@@ -20,7 +20,7 @@ import { useTranslation } from 'react-i18next';
 import { FaExternalLinkAlt, FaWindowRestore } from 'react-icons/fa';
 import { canPopOutPanels, refreshPanelDisplays, usePanelPopoutStore, type PanelOrigin } from '../stores/panelPopoutStore';
 import { useEditorStore } from '../stores/editorStore';
-import { isTauri } from '../services/platform';
+import { isNativeApp } from '../services/platform';
 import { isNavigatorPanel, type NavigatorPanelId } from '../utils/workspaceLayout';
 import { panelIcon, usePanelLabel } from './toolbar/toolbarMeta';
 import { showToast } from './Toast';
@@ -56,7 +56,7 @@ export const PanelPopoutButton: React.FC<{ panel: string; className?: string }> 
     // Synchronously, inside the click: a browser blocks a window opened later.
     const title = panelWindowTitle(name, useEditorStore.getState().documentTitle || '');
     if (!popOut(panel, title, from, originOf(button, here))) {
-      showToast(isTauri() ? t('popout.failed') : `${t('popout.failed')} ${t('popout.popupsHint')}`, 'error');
+      showToast(isNativeApp() ? t('popout.failed') : `${t('popout.failed')} ${t('popout.popupsHint')}`, 'error');
     }
   };
   const choices: PlaceChoice[] = [];

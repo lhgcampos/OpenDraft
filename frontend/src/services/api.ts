@@ -527,21 +527,18 @@ export const api = {
 };
 
 // ── Local storage initialisation ────────────────────────────────────────────
-// On Tauri (desktop + mobile) we use a local SQLite database instead of the
-// Python HTTP backend. This eliminates the sidecar process, removes the
-// localhost network attack surface, and gives instant startup.
-//
-// On web (no Tauri) this function is a no-op — the HTTP backend is used as-is.
+// The desktop app uses its local SQLite database. The web deployment keeps
+// the HTTP backend.
 //
 // Must be called once before the React tree renders (see main.tsx).
 
 export async function initStorage(): Promise<void> {
   const { setCompat } = await import('./compat');
-  // Dynamic imports keep the Tauri/SQLite code out of web bundles.
-  const { isTauri } = await import('./platform');
+  // Load the local filesystem and SQLite adapters only on desktop.
+  const { isNativeApp } = await import('./platform');
   const { useStorageStatusStore } = await import('../stores/storageStatusStore');
 
-  if (!isTauri()) {
+  if (!isNativeApp()) {
     setCompat('storage', 'Storage', 'primary',
       'HTTP API (Python backend)', 'localStorage (browser fallback)');
     useStorageStatusStore.getState().setMode('http');
@@ -549,16 +546,13 @@ export async function initStorage(): Promise<void> {
   }
 
   try {
-    // Race the SQLite init against a generous timeout.  The timeout only
-    // fires when Tauri IPC is fundamentally broken (e.g. older macOS
-    // WKWebView).  Normal first-run migrations finish well under 15 s.
-    // We clear the timer on success/failure to avoid an unhandled rejection.
+    // Fall back if desktop persistence cannot initialize.
     const { createLocalStorage } = await import('./local-storage');
     const localApi: Awaited<ReturnType<typeof createLocalStorage>> = await new Promise(
       (resolve, reject) => {
         const timer = setTimeout(
           () => reject(new Error(
-            'Tauri SQLite init timed out (15 s) — IPC may not work on this macOS version'
+            'Desktop SQLite initialization timed out (15 s)'
           )),
           15_000,
         );
@@ -571,7 +565,7 @@ export async function initStorage(): Promise<void> {
     // up the local implementation automatically.
     Object.assign(api, localApi);
     setCompat('storage', 'Storage', 'primary',
-      'Tauri SQLite (local database)', 'File-based fallback (AppData)');
+      'SQLite (local database)', 'File-based fallback (AppData)');
     useStorageStatusStore.getState().setMode('sqlite');
 
     // ── Recovery: SQLite is back, drain anything that landed in the file
@@ -604,19 +598,19 @@ export async function initStorage(): Promise<void> {
       }
     })();
   } catch (err) {
-    // Tauri SQLite failed.  Drop to the file-based fallback (index in
+    // Desktop SQLite failed.  Drop to the file-based fallback (index in
     // localStorage, content in $APPDATA/file-fallback/) — this gives us a
     // sane degraded mode without hitting the localStorage 5 MB cap.
     const sqliteReason = err instanceof Error
       ? `${err.name}: ${err.message}`
       : String(err);
-    console.error('Tauri SQLite init failed, falling back to file storage:', err);
+    console.error('Desktop SQLite initialization failed, falling back to file storage:', err);
     try {
       const { createFileFallbackStorage } = await import('./file-fallback-storage');
       const fallbackApi = await createFileFallbackStorage();
       Object.assign(api, fallbackApi);
       setCompat('storage', 'Storage', 'fallback',
-        'Tauri SQLite (local database)', 'File-based fallback (AppData)',
+        'SQLite (local database)', 'File-based fallback (AppData)',
         sqliteReason);
       useStorageStatusStore.getState().setMode('file-fallback', sqliteReason);
     } catch (fileErr) {
@@ -631,7 +625,7 @@ export async function initStorage(): Promise<void> {
         fileErr instanceof Error ? fileErr.message : String(fileErr)
       }`;
       setCompat('storage', 'Storage', 'fallback',
-        'Tauri SQLite (local database)', 'localStorage (browser fallback)',
+        'SQLite (local database)', 'localStorage (browser fallback)',
         reason);
       useStorageStatusStore.getState().setMode('localstorage-fallback', reason);
     }

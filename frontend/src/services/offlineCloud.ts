@@ -13,7 +13,7 @@ import { sha256Hex } from '../utils/sha256';
 import { uuid } from '../utils/uuid';
 import { ApiError, quotaKind, type ProjectInfo, type ScriptMeta, type ScriptResponse } from './api';
 import { cloudApi, type CloudRequestScope } from './cloudApi';
-import { isTauri } from './platform';
+import { isNativeApp } from './platform';
 import { scriptOpenAnywhere, scriptShowingNow } from './openDocuments';
 import {
   cacheOfflineCatalog, clearSyncedOfflineData, editOfflineScript, pendingOfflineScripts, readOfflineCatalog,
@@ -38,7 +38,7 @@ let generation = 0;
 let observedScope: string | null | undefined;
 
 function scopeKey(auth: CollabAuth = useSettingsStore.getState().collabAuth): string | null {
-  if (!isTauri()) return null;
+  if (!isNativeApp()) return null;
   return auth.user?.id && auth.accessToken ? JSON.stringify([getApiBase(), auth.user.id]) : null;
 }
 
@@ -282,7 +282,7 @@ export const offlineCloud = {
   },
 
   saveScript: async (projectId: string, scriptId: string, content: Record<string, unknown>): Promise<ScriptResponse> => {
-    if (!isTauri()) return cloudApi.saveScript(projectId, scriptId, { content });
+    if (!isNativeApp()) return cloudApi.saveScript(projectId, scriptId, { content });
     const scope = requireScope();
     const id = statusKey(scope.key, projectId, scriptId);
     const prepared = prepareScriptWrite({ content }).content;
@@ -328,7 +328,7 @@ export const offlineCloud = {
   deleteScript: (projectId: string, scriptId: string) => deleteCloudItem(projectId, scriptId),
   deleteProject: (projectId: string) => deleteCloudItem(projectId),
   duplicateScript: async (projectId: string, scriptId: string): Promise<ScriptResponse> => {
-    const scope = isTauri() ? requireScope() : undefined;
+    const scope = isNativeApp() ? requireScope() : undefined;
     const original = await offlineCloud.getScript(projectId, scriptId, { checkLive: false });
     if (scope) assertCurrent(scope);
     return cloudApi.createScript(projectId, {
@@ -343,7 +343,7 @@ async function deleteCloudItem(projectId: string, scriptId?: string) {
   const removeRemote = (scope?: Scope) => scriptId
     ? cloudApi.deleteScript(projectId, scriptId, scope)
     : cloudApi.deleteProject(projectId, scope);
-  if (!isTauri()) return removeRemote();
+  if (!isNativeApp()) return removeRemote();
   const scope = requireScope();
   let response;
   try {
@@ -653,7 +653,7 @@ async function flushOfflineScripts() {
 
 /** Start once in the native editor app, after storage and settings are ready. */
 export function startOfflineCloudSync() {
-  if (!isTauri()) return;
+  if (!isNativeApp()) return;
   const wake = () => wakeOfflineSync();
   window.addEventListener('online', wake);
   window.addEventListener('focus', wake);

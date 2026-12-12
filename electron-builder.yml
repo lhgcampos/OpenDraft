@@ -1,0 +1,68 @@
+appId: com.proteus.opendraft.electron
+productName: OpenDraft
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+directories:
+  output: dist
+files:
+  - electron/*.cjs
+  - '!electron/*.test.cjs'
+  - '!electron/playwright.config.cjs'
+  - electron/menu-labels.json
+  - electron/icons/icon.png
+  - frontend/dist/**
+  - LICENSE
+asar: true
+mac:
+  icon: electron/icons/icon.icns
+  identity: "-"
+  category: public.app-category.productivity
+  target: zip
+  extendInfo:
+    CFBundleDevelopmentRegion: en
+    CFBundleLocalizations: [en, es, fr, pt, ru, tr, ar, fa, hi, ur, mr, gu, te, ta, or, pa, ml, kn, bn]
+  fileAssociations:
+    - ext: odraft
+      name: OpenDraft Screenplay
+      role: Editor
+      rank: Owner
+    - ext: fdx
+      name: Final Draft Screenplay
+      role: Editor
+      rank: Alternate
+    - ext: fountain
+      name: Fountain Screenplay
+      role: Editor
+      rank: Alternate
+    - ext: fadein
+      name: Fade In Screenplay
+      role: Editor
+      rank: Alternate
+    - ext: highland
+      name: Highland Screenplay
+      role: Editor
+      rank: Alternate
+    - ext: wdz
+      name: WriterDuet Screenplay
+      role: Editor
+      rank: Alternate
+    - ext: celtx
+      name: Celtx Project
+      role: Editor
+      rank: Alternate
+    - ext: osf
+      name: Open Screenplay Format
+      role: Editor
+      rank: Alternate
+win:
+  icon: electron/icons/icon.ico
+  target: nsis
+  fileAssociations:
+    - ext: odraft
+      name: OpenDraft.Screenplay
+      description: OpenDraft Screenplay
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  license: LICENSE
+  include: electron/windows-associations.nsh

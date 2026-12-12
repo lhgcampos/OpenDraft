@@ -150,7 +150,9 @@ How does OpenDraft stack up against commercial screenwriting software?
 
 ## Download
 
-Get the latest version — no account required, just install and start writing. Most users are writing in under 2 minutes.
+This fork builds OpenDraft Electron for macOS Apple Silicon and Windows x64. See [desktop setup and packaging](docs/desktop-build.md) for the Electron build and [the Lino host interface](docs/lino-integration.md) for future embedding.
+
+The downloads below are from the original OpenDraft project.
 
 ### Desktop
 
@@ -216,7 +218,7 @@ We welcome contributions from everyone! Whether you're fixing a typo, reporting 
 |-------|-----------|
 | Frontend | React 19, TypeScript, Vite, TipTap editor |
 | Backend | Python 3.12, FastAPI, Uvicorn |
-| Desktop | Tauri 2 (Rust) with bundled Python backend |
+| Desktop | Electron, Node.js and local SQLite |
 | Collaboration | Hocuspocus WebSocket server, Yjs CRDT |
 | State Management | Zustand |
 | Version Control | Git (per-project, built-in) |
@@ -228,42 +230,25 @@ OpenDraft/
 ├── frontend/          # React + TypeScript web UI
 ├── backend/           # FastAPI Python API server
 ├── collab-server/     # Real-time collaboration server (Node.js)
-├── src-tauri/         # Tauri 2 desktop app shell (Rust)
+├── electron/          # Electron windows, preload, native services and SQLite
 ├── docs/              # Documentation
 ├── images/            # Logos and assets
 ├── setup.sh           # One-click browser setup script
 ├── build.sh           # Web build script
-└── build-desktop.sh   # Desktop app build script
+└── electron-builder.yml # macOS and Windows package configuration
 ```
 
-### Development
+### Desktop development
 
 ```bash
-# Clone and install
-git clone https://github.com/Proteus-Technologies-Private-Limited/OpenDraft.git
+git clone --branch codex/electron-migration https://github.com/lhgcampos/OpenDraft.git
 cd OpenDraft
-
-# Backend
-python3.12 -m venv venv
-source venv/bin/activate
-pip install -r backend/requirements.txt
-
-# Frontend
-cd frontend && npm install && cd ..
-
-# Start development servers (in separate terminals)
-./start_backend.sh    # API server on http://localhost:8000
-./start_frontend.sh   # Dev server on http://localhost:5173
+npm ci
+npm run bootstrap
+npm start
 ```
 
-### Building Desktop App
-
-```bash
-./build-desktop.sh
-# Output: src-tauri/target/release/bundle/
-```
-
-See [docs/desktop-build.md](docs/desktop-build.md) for detailed desktop build instructions.
+On Apple Silicon and Windows x64, build the desktop packages with `npm run build:mac` and `npm run build:win`, respectively. The packages go to `dist/`. [Build, validation and data migration](docs/desktop-build.md).
 
 ### Run in Browser (Self-Hosted) — For Developers / Advanced Users
 

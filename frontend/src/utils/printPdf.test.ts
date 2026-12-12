@@ -12,10 +12,10 @@ const mkdir = vi.fn(async () => undefined);
 const openPath = vi.fn(async () => undefined);
 
 vi.mock('./fileOps', () => ({ saveFile }));
-vi.mock('@tauri-apps/api/core', () => ({ invoke }));
-vi.mock('@tauri-apps/plugin-fs', () => ({ writeFile, mkdir, BaseDirectory: { AppData: 'AppData' } }));
-vi.mock('@tauri-apps/api/path', () => ({ appDataDir: async () => '/data', join: async (...p: string[]) => p.join('/') }));
-vi.mock('@tauri-apps/plugin-opener', () => ({ openPath }));
+vi.mock('../desktop/bridge', async (importOriginal) => ({ ...(await importOriginal<typeof import('../desktop/bridge')>()), invoke }));
+vi.mock('../desktop/files', () => ({ writeFile, mkdir, BaseDirectory: { AppData: 'AppData' } }));
+vi.mock('../desktop/paths', () => ({ appDataDir: async () => '/data', join: async (...p: string[]) => p.join('/') }));
+vi.mock('../desktop/opener', () => ({ openPath }));
 
 const { printPDFOnRoute } = await import('./printPdf');
 

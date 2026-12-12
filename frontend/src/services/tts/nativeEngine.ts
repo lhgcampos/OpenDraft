@@ -1,5 +1,5 @@
 /**
- * The platform's own text-to-speech, reached through Tauri, for the web views
+ * The platform's own text-to-speech, reached through the native bridge, for the web views
  * that have no `speechSynthesis`:
  *
  *  - Android's WebView never implemented it; the app speaks through
@@ -40,8 +40,8 @@ const POLL_MS = 60;
 const READY_WAIT_MS = 6000;
 
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  const { invoke: tauriInvoke } = await import('@tauri-apps/api/core');
-  return tauriInvoke<T>(cmd, args);
+  const { invoke: nativeInvoke } = await import('../../desktop/bridge');
+  return nativeInvoke<T>(cmd, args);
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

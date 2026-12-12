@@ -21,7 +21,7 @@ const fixture = vi.hoisted(() => ({
     { index: 1, kind: 'dialogue', speaker: 'SARAH', from: 14, to: 30, spoken: 'Second line', text: 'Second line' },
   ],
 }));
-vi.mock('../platform', () => ({ isTauri: () => true, getOS: () => 'android' }));
+vi.mock('../platform', () => ({ isNativeApp: () => true, getOS: () => 'android' }));
 vi.mock('../../i18n', () => ({ t: (key: string) => key }));
 vi.mock('../../stores/editorStore', () => ({ useEditorStore: { getState: () => ({ characterProfiles: [] }) } }));
 vi.mock('../../stores/voiceSettingsStore', () => ({ useVoiceSettingsStore: { getState: () => ({ options: { rate: 1, followScript: false } }) } }));
@@ -49,7 +49,7 @@ describe('Table Read native queue integration', () => {
   let editor: Editor;
   beforeEach(async () => {
     vi.resetModules(); vi.useFakeTimers(); fixture.kind = 'system'; fixture.engineGate = null; fixture.speak.mockClear(); fixture.lineIndexAt.mockClear();
-    vi.stubGlobal('window', Object.assign(new EventTarget(), { __TAURI_INTERNALS__: { invoke: fixture.invoke } }));
+    vi.stubGlobal('window', Object.assign(new EventTarget(), { openDraftDesktop: { invoke: fixture.invoke } }));
     vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }));
     vi.stubGlobal('navigator', { language: 'en' });
     native = { status: 'playing', index: 0, offset: 0, end: 0 };

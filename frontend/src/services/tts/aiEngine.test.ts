@@ -1,24 +1,9 @@
-import { describe, it, expect, afterEach, vi, beforeEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 
-const invoke = vi.fn();
-vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
 // Kokoro pulls in a worker; nothing here reaches it.
 vi.mock('./kokoroClient', () => ({ kokoroGenerate: vi.fn(), kokoroVoices: vi.fn() }));
 
-import { AiEngine, parseServerVoices, unframeSpeechServerResponse } from './aiEngine';
-
-/** What tts_speech_server_request answers: status, Content-Type length, Content-Type, body. */
-function framed(status: number, contentType: string, body: Uint8Array | string): ArrayBuffer {
-  const ct = new TextEncoder().encode(contentType);
-  const b = typeof body === 'string' ? new TextEncoder().encode(body) : body;
-  const out = new Uint8Array(4 + ct.length + b.length);
-  const view = new DataView(out.buffer);
-  view.setUint16(0, status);
-  view.setUint16(2, ct.length);
-  out.set(ct, 4);
-  out.set(b, 4 + ct.length);
-  return out.buffer;
-}
+import { AiEngine, parseServerVoices } from './aiEngine';
 
 const compatible = {
   aiProvider: 'openai-compatible' as const,
@@ -33,40 +18,15 @@ const compatible = {
   compatibleVoices: '',
 };
 
-function stubWindow(tauri: boolean) {
+function stubWindow(desktop: boolean) {
   const win: Record<string, unknown> = {};
-  if (tauri) win.__TAURI_INTERNALS__ = {};
+  if (desktop) win.openDraftDesktop = {};
   vi.stubGlobal('window', win);
   vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Macintosh)', maxTouchPoints: 0 });
   vi.stubGlobal('URL', Object.assign(globalThis.URL, { createObjectURL: () => 'blob:clip' }));
 }
 
-// Braces matter: whatever a beforeEach returns, Vitest calls as its cleanup.
-beforeEach(() => { invoke.mockReset(); });
 afterEach(() => vi.unstubAllGlobals());
-
-describe('unframeSpeechServerResponse', () => {
-  it('reads the status, content type and body', async () => {
-    const res = unframeSpeechServerResponse(framed(200, 'audio/mpeg', new Uint8Array([1, 2, 3])));
-    expect(res.status).toBe(200);
-    expect(res.headers.get('content-type')).toBe('audio/mpeg');
-    expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
-  });
-
-  it('accepts the bytes as a plain array too', async () => {
-    const res = unframeSpeechServerResponse(Array.from(new Uint8Array(framed(403, 'application/json', '{"a":1}'))));
-    expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ a: 1 });
-  });
-
-  it('gives a 204 no body', () => {
-    expect(unframeSpeechServerResponse(framed(204, '', '')).body).toBeNull();
-  });
-
-  it('rejects a truncated answer', () => {
-    expect(() => unframeSpeechServerResponse(new Uint8Array([0, 200]))).toThrow(/nothing readable/);
-  });
-});
 
 describe('parseServerVoices', () => {
   it('shows a cloned voice by its name and keeps its id for the server', () => {
@@ -93,34 +53,13 @@ describe('parseServerVoices', () => {
 });
 
 describe('a speech server of the writer\'s own', () => {
-  it('in the app, is asked by the app itself, at the address less its trailing slash', async () => {
+  it('blocks a configured speech server in desktop mode', async () => {
     stubWindow(true);
-    invoke.mockImplementation(async (_cmd: string, args: { url: string }) => (
-      args.url.endsWith('/audio/voices')
-        ? framed(200, 'application/json', JSON.stringify({ voices: [{ id: '395cafef', name: 'My Voice' }] }))
-        : framed(200, 'audio/mpeg', new Uint8Array([9, 9, 9]))
-    ));
-    const fetchSpy = vi.fn();
-    vi.stubGlobal('fetch', fetchSpy);
-
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
     const engine = new AiEngine(compatible);
-    const voices = await engine.listVoices();
-    expect(voices).toEqual([{ id: 'openai-compatible:395cafef', name: 'My Voice', lang: '' }]);
-
-    await (engine as unknown as { synthesise(t: string, v: string): Promise<unknown> })
-      .synthesise('In my voice.', 'openai-compatible:395cafef');
-
-    expect(fetchSpy).not.toHaveBeenCalled();
-    expect(invoke).toHaveBeenCalledWith('tts_speech_server_request', expect.objectContaining({
-      url: 'http://127.0.0.1:3900/v1/audio/voices', method: 'GET',
-    }));
-    const speech = invoke.mock.calls.find((c) => (c[1] as { url: string }).url.endsWith('/audio/speech'))![1] as {
-      url: string; method: string; headers: Record<string, string>; body: string;
-    };
-    expect(speech.url).toBe('http://127.0.0.1:3900/v1/audio/speech');
-    expect(speech.method).toBe('POST');
-    expect(speech.headers['content-type']).toBe('application/json');
-    expect(JSON.parse(speech.body)).toEqual({ model: 'tts-1', voice: '395cafef', input: 'In my voice.', response_format: 'mp3' });
+    await expect(engine.listVoices()).rejects.toThrow('Online services are disabled');
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('in a browser, is still fetched by the page', async () => {
@@ -130,57 +69,49 @@ describe('a speech server of the writer\'s own', () => {
     const voices = await new AiEngine(compatible).listVoices();
     expect(voices.map((v) => v.name)).toEqual(['af_bella']);
     expect(fetchSpy).toHaveBeenCalledWith('http://127.0.0.1:3900/v1/audio/voices', expect.anything());
-    expect(invoke).not.toHaveBeenCalled();
   });
 
   it('says a 403 refused the request, not that the key is wrong, when the key is not the reason', async () => {
-    stubWindow(true);
-    invoke.mockResolvedValue(framed(403, 'application/json', JSON.stringify({
+    stubWindow(false);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
       detail: 'Request refused: it came from another website.',
-    })));
+    }), { status: 403 })));
     const engine = new AiEngine(compatible) as unknown as { synthesise(t: string, v: string): Promise<unknown> };
     await expect(engine.synthesise('Hello.', 'openai-compatible:alloy'))
       .rejects.toThrow('The speech server refused the request: Request refused: it came from another website.');
   });
 
-  it('names the cause when the app could not reach the server', async () => {
-    stubWindow(true);
-    invoke.mockRejectedValue('error sending request: could not establish a connection: Connection refused (os error 61)');
-    const engine = new AiEngine(compatible) as unknown as { synthesise(t: string, v: string): Promise<unknown> };
-    await expect(engine.synthesise('Hello.', 'openai-compatible:alloy'))
-      .rejects.toThrow(/Could not reach the speech server at http:\/\/127\.0\.0\.1:3900 \(.*Connection refused.*\)\. Check that it is running/);
-  });
-
   it('waits out a busy server (429) and tries the line again', async () => {
-    stubWindow(true);
+    stubWindow(false);
     vi.useFakeTimers();
     try {
-      const busy = framed(429, 'application/json', JSON.stringify({ detail: 'the local GPU worker pool is saturated' }));
-      invoke
-        .mockResolvedValueOnce(busy)
-        .mockResolvedValueOnce(busy)
-        .mockResolvedValueOnce(framed(200, 'audio/mpeg', new Uint8Array([7])));
+      const fetch = vi.fn()
+        .mockImplementationOnce(() => new Response(null, { status: 429 }))
+        .mockImplementationOnce(() => new Response(null, { status: 429 }))
+        .mockResolvedValueOnce(new Response(new Uint8Array([7]), { headers: { 'Content-Type': 'audio/mpeg' } }));
+      vi.stubGlobal('fetch', fetch);
       const engine = new AiEngine(compatible) as unknown as { synthesise(t: string, v: string): Promise<{ url: string }> };
       const pending = engine.synthesise('Hello.', 'openai-compatible:alloy');
       await vi.advanceTimersByTimeAsync(10_000);
       await expect(pending).resolves.toEqual({ url: 'blob:clip' });
-      expect(invoke).toHaveBeenCalledTimes(3);
+      expect(fetch).toHaveBeenCalledTimes(3);
     } finally {
       vi.useRealTimers();
     }
   });
 
   it('gives up on a server that stays busy, and says why', async () => {
-    stubWindow(true);
+    stubWindow(false);
     vi.useFakeTimers();
     try {
-      invoke.mockResolvedValue(framed(429, 'application/json', JSON.stringify({ detail: 'pool is saturated' })));
+      const fetch = vi.fn(() => new Response(JSON.stringify({ detail: 'pool is saturated' }), { status: 429 }));
+      vi.stubGlobal('fetch', fetch);
       const engine = new AiEngine(compatible) as unknown as { synthesise(t: string, v: string): Promise<unknown> };
       const pending = engine.synthesise('Hello.', 'openai-compatible:alloy');
       const settled = expect(pending).rejects.toThrow(/pool is saturated/);
       await vi.advanceTimersByTimeAsync(60_000);
       await settled;
-      expect(invoke).toHaveBeenCalledTimes(4);
+      expect(fetch).toHaveBeenCalledTimes(4);
     } finally {
       vi.useRealTimers();
     }
@@ -198,8 +129,8 @@ describe('a speech server of the writer\'s own', () => {
   });
 
   it('stops waiting the moment the read is stopped', async () => {
-    stubWindow(true);
-    invoke.mockReturnValue(new Promise(() => undefined));
+    stubWindow(false);
+    vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise(() => undefined)));
     const ctrl = new AbortController();
     const engine = new AiEngine(compatible) as unknown as {
       synthesise(t: string, v: string, s?: string, signal?: AbortSignal): Promise<unknown>;

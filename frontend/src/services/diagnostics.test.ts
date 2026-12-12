@@ -3,7 +3,7 @@ import type { FoldDiagnostics } from './foldDiagnostics';
 
 const fold = vi.hoisted(() => vi.fn<() => FoldDiagnostics | null>());
 vi.mock('./foldDiagnostics', () => ({ collectFoldDiagnostics: fold }));
-vi.mock('./platform', () => ({ isDesktopTauri: () => false }));
+vi.mock('./platform', () => ({ isDesktopApp: () => false }));
 vi.mock('./appVersion', () => ({ readAppVersion: async () => '9.8.7', getAppVersion: () => '9.8.7' }));
 vi.mock('./compat', () => ({ getCompatEntries: () => [{ label: 'Storage', mode: 'native', using: 'sqlite', errorReason: null }] }));
 
