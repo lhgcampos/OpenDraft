@@ -15,7 +15,6 @@ import SaveErrorDialog from './components/SaveErrorDialog.jsx';
 import OneDriveWarningDialog from './components/OneDriveWarningDialog.jsx';
 import LinkedFileSync from './components/LinkedFileSync.jsx';
 import PdfImportPreviewHost from './components/PdfImportPreview.jsx';
-import ReaderPage from './components/ReaderPage.jsx';
 import { pluginRegistry } from './plugins/registry.js';
 import { installFileDropGuard } from './utils/fileDropGuard.js';
 // Registers the core add-ons (off until the writer turns them on). Imported
@@ -50,7 +49,6 @@ function App() {
       {online && <UpdateBanner />}
       <Routes>
         <Route path="/" element={<ScreenplayEditor />} />
-        {online && <Route path="/read/:token" element={<ReaderPage />} />}
         <Route path="/projects" element={<ProjectListC />} />
         <Route path="/project/:projectId" element={<ProjectViewC />} />
         <Route path="/project/:projectId/edit/:scriptId" element={<ScreenplayEditor />} />

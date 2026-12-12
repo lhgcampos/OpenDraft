@@ -148,6 +148,9 @@ test('opens, paginates and exports a feature-length screenplay through native IP
   await expect(lastHeading).toHaveAttribute('data-scene-number', '145A');
   await menu(page, 'Tools', 'Production', 'Show Scene Numbers');
 
+  await page.getByText('File', { exact: true }).first().click();
+  await expect(page.getByRole('menuitem', { name: 'Share a Reader Copy…', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await usePicker(app, 'showSaveDialog', { canceled: false, filePath: fdx });
   await menu(page, 'File', 'Export', 'Final Draft (.fdx)');
   await expect.poll(async () => (await fs.stat(fdx).catch(() => null))?.size ?? 0).toBeGreaterThan(50_000);

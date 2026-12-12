@@ -116,7 +116,6 @@
   "retired-feature-import | src/scripts/renderer/services/local-storage.js | src/scripts/renderer/services/localLocations.js",
   "retired-feature-import | src/scripts/renderer/services/offlineCloud.js | src/scripts/renderer/services/cloudApi.js",
   "retired-feature-import | src/scripts/renderer/services/projectApi.js | src/scripts/renderer/services/cloudApi.js",
-  "retired-feature-import | src/scripts/renderer/services/readerCopies.js | src/scripts/renderer/services/authedFetch.js",
   "retired-feature-import | src/scripts/renderer/services/scriptApi.js | src/scripts/renderer/services/cloudApi.js",
   "retired-feature-import | src/scripts/renderer/services/tts/aiEngine.js | src/scripts/renderer/services/tts/kokoroClient.js",
   "retired-feature-import | src/scripts/renderer/services/tts/aiEngine.js | src/scripts/renderer/services/tts/script.js",

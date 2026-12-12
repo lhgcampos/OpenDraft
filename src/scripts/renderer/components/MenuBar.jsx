@@ -237,7 +237,6 @@ import {
   FaUpload,
   FaHistory,
   FaCalendarAlt,
-  FaShareAlt,
   FaExchangeAlt,
   FaCompressArrowsAlt,
   FaExpandArrowsAlt,
@@ -272,7 +271,6 @@ import {
 import { REVISION_COLORS, nextRevisionColor } from '../editor/revisionColors.js';
 import RevisionSettingsDialog from './RevisionSettingsDialog.jsx';
 import ShootingScheduleDialog from './ShootingScheduleDialog.jsx';
-import ReaderCopiesDialog from './ReaderCopiesDialog.jsx';
 import ReportsDialog from './ReportsDialog.jsx';
 import StoryExportDialog, { } from './StoryExportDialog.jsx';
 import SubmissionPackageDialog from './SubmissionPackageDialog.jsx';
@@ -1347,7 +1345,6 @@ const MenuBar = ({
   const [revisionSettingsOpen, setRevisionSettingsOpen] = useState(false);
   const [reportsOpen, setReportsOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
-  const [readerCopiesOpen, setReaderCopiesOpen] = useState(false);
   const [storyExport, setStoryExport] = useState(null);
   const [submission, setSubmission] = useState(null);
   const [scriptHealthOpen, setScriptHealthOpen] = useState(false);
@@ -3246,7 +3243,6 @@ const MenuBar = ({
         children: [
           { icon: <FaUpload />, label: t('menu:file.checkIn'), action: handleCheckinOpen, disabled: isCollabGuest },
           { icon: <FaHistory />, label: t('menu:file.versionHistory'), action: () => setVersionHistoryOpen(true), disabled: isCollabGuest },
-          ...(online ? [{ icon: <FaShareAlt />, label: t('menu:file.readerCopies'), action: () => setReaderCopiesOpen(true), disabled: !editor || isCollabGuest }] : []),
           { separator: true, label: '' },
           {
             icon: <FaExchangeAlt />,
@@ -5371,9 +5367,6 @@ const MenuBar = ({
       <RevisionSettingsDialog onClose={() => setRevisionSettingsOpen(false)} />
     )}
     {scriptHealthOpen && <ScriptHealthDialog editor={editor} onClose={() => setScriptHealthOpen(false)} />}
-    {readerCopiesOpen && editor && (
-      <ReaderCopiesDialog editor={editor} onClose={() => setReaderCopiesOpen(false)} />
-    )}
     {scheduleOpen && editor && (
       <ShootingScheduleDialog editor={editor} onClose={() => setScheduleOpen(false)} />
     )}
