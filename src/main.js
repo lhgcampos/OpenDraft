@@ -111,12 +111,12 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     await installSessionPolicy(session.defaultSession);
     const { registerLibraryIpc } = require('./data/register_library_ipc');
-    await registerLibraryIpc(register, { app, importLegacy: !profileOverride });
+    const store = await registerLibraryIpc(register, { app, importLegacy: !profileOverride });
     files = await registerFilesIpc(register);
     protocol.handle('opendraft-asset', serveAsset);
     registerAppIpc(register, { app, clipboard, shell });
     registerWindowsIpc(register, { ...desktop, onScreen: windows.fitToDisplay, screen, nativeTheme });
-    await legacyProfile.run().catch(error => console.error('Could not import previous preferences:', error.message));
+    await legacyProfile.run(store).catch(error => console.error('Could not finish importing the previous profile:', error.message));
     await windows.loadWindowState();
     ready = true;
     for (const filename of new Set(queuedFiles.splice(0))) await desktop.openFile(filename);
