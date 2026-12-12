@@ -10,15 +10,11 @@ import SettingsPage from './components/SettingsPage.jsx';
 import Toast from './components/Toast.jsx';
 import DemoBanner from './components/DemoBanner.jsx';
 import UpdateBanner from './components/UpdateBanner.jsx';
-import AuthGate from './components/AuthGate.jsx';
-import AuthBootstrap from './components/AuthBootstrap.jsx';
 import StorageFallbackDialog from './components/StorageFallbackDialog.jsx';
 import SaveErrorDialog from './components/SaveErrorDialog.jsx';
 import OneDriveWarningDialog from './components/OneDriveWarningDialog.jsx';
 import LinkedFileSync from './components/LinkedFileSync.jsx';
 import PdfImportPreviewHost from './components/PdfImportPreview.jsx';
-import VerifyEmailRoute from './components/VerifyEmailRoute.jsx';
-import ResetPasswordRoute from './components/ResetPasswordRoute.jsx';
 import ReaderPage from './components/ReaderPage.jsx';
 import { pluginRegistry } from './plugins/registry.js';
 import { installFileDropGuard } from './utils/fileDropGuard.js';
@@ -54,8 +50,6 @@ function App() {
       {online && <UpdateBanner />}
       <Routes>
         <Route path="/" element={<ScreenplayEditor />} />
-        {online && <Route path="/verify" element={<VerifyEmailRoute />} />}
-        {online && <Route path="/reset-password" element={<ResetPasswordRoute />} />}
         {online && <Route path="/read/:token" element={<ReaderPage />} />}
         <Route path="/projects" element={<ProjectListC />} />
         <Route path="/project/:projectId" element={<ProjectViewC />} />
@@ -70,8 +64,6 @@ function App() {
       </Routes>
       <ExternalSaveReview />
       <Toast />
-      {online && <AuthGate />}
-      {online && <AuthBootstrap />}
       <StorageFallbackDialog />
       <SaveErrorDialog />
       <OneDriveWarningDialog />

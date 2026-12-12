@@ -14,7 +14,6 @@ import { createElement, } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { setLanguage, LANGUAGES, } from './index.js';
 import WelcomeDialog from '../components/WelcomeDialog.jsx';
-import QuotaExceededDialog from '../components/QuotaExceededDialog.jsx';
 import DeleteEmptyProjectDialog from '../components/DeleteEmptyProjectDialog.jsx';
 import DocumentOpenElsewhereDialog from '../components/DocumentOpenElsewhereDialog.jsx';
 
@@ -22,11 +21,6 @@ const noop = () => {};
 
 const CASES = [
   ['WelcomeDialog', WelcomeDialog , { onChoice: noop }],
-  [
-    'QuotaExceededDialog',
-    QuotaExceededDialog ,
-    { detail: { error: 'quota_exceeded', message: 'x', current_plan: 'free', limit: 3, current: 3 }, onClose: noop },
-  ],
   [
     'DeleteEmptyProjectDialog',
     DeleteEmptyProjectDialog ,

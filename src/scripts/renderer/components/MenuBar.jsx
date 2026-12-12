@@ -95,7 +95,6 @@ import { pluginRegistry, resolvePluginText } from '../plugins/registry.js';
 import { useTableReadStore } from '../stores/tableReadStore.js';
 import { isAiProviderConfigured, useVoiceSettingsStore } from '../stores/voiceSettingsStore.js';
 import { activeEngineKind } from '../services/tts/engines.js';
-import AuthIndicator from './AuthIndicator.jsx';
 import { bundledAssetUrl } from '../buildEnvironment.js';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { flushPendingSave, setLeaveGuard, leaveEditor as leaveEditorScreen } from '../services/pendingSave.js';
@@ -4500,7 +4499,6 @@ const MenuBar = ({
         </div>
       </div>
       <div className="menu-spacer" />
-      {online && <AuthIndicator />}
     </>
   );
 

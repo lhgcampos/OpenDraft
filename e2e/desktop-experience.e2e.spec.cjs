@@ -52,6 +52,7 @@ test('opens the bundled manual and changes language locally', async ({ desktop }
   await page.getByText('Tools', { exact: true }).first().click();
   await page.getByRole('menuitem', { name: 'System Settings' }).click();
   await expect(page.getByRole('heading', { name: 'System Settings' })).toBeVisible();
+  await expect(page.locator('nav.settings-nav').getByRole('button', { name: /^Account\b/ })).toHaveCount(0);
   await page.getByRole('radio', { name: /Português \(Brasil\)/ }).click();
   await expect(page.getByRole('heading', { name: 'Configurações do sistema' })).toBeVisible();
   expect(externalRequests).toEqual([]);
