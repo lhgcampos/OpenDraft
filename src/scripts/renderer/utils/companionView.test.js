@@ -1,26 +1,11 @@
 import { describe, it } from 'node:test';
 import { expect } from 'expect';
-import { companionView, foldCompanionPlacement } from './foldCompanion.js';
+import { companionView } from './companionView.js';
 
 
 const base = { outlineOpen: false, beatBoardOpen: false, indexCardsOpen: false,
   statisticsOpen: false, splitScreenOpen: false, splitScreenPane: 'page-view'  };
-const flat = { foldable: true, fold: 'flat', size: 'wide', foldRect: null };
-
-describe('foldable companions', () => {
-  it('requires a confirmed usable foldable window, preserving ordinary and cover layouts', () => {
-    expect(foldCompanionPlacement({ ...flat, foldable: false })).toBeNull();
-    expect(foldCompanionPlacement({ ...flat, size: 'phone' })).toBeNull();
-    expect(foldCompanionPlacement(flat)).toBe('column');
-    expect(foldCompanionPlacement({ ...flat, fold: 'book' })).toBe('side');
-    expect(foldCompanionPlacement({ ...flat, fold: 'laptop', size: 'phone' })).toBe('bottom');
-  });
-
-  it('uses a retained inactive crease even when the device is fully open', () => {
-    expect(foldCompanionPlacement({ ...flat, foldRect: { width: 20, height: 800 }  })).toBe('side');
-    expect(foldCompanionPlacement({ ...flat, foldRect: { width: 1000, height: 20 }  })).toBe('bottom');
-  });
-
+describe('companion placement', () => {
   it('distinguishes a full planning view from a split pane without replacing the selected split view', () => {
     expect(companionView({ ...base, outlineOpen: true }, false)).toEqual({ pane: 'outline', main: true });
     expect(companionView({ ...base, beatBoardOpen: true }, false)).toEqual({ pane: 'beat-board', main: true });

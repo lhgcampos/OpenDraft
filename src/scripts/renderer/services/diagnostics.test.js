@@ -11,11 +11,10 @@ afterEach(() => {
   useStorageStatusStore.getState().setMode('unknown');
 });
 
-test('diagnostic report stays useful when browser display data cannot be collected', async () => {
+test('diagnostic report stays useful when the desktop bridge is unavailable', async () => {
   Object.defineProperty(globalThis, 'window', { value: undefined, configurable: true });
   useStorageStatusStore.getState().setMode('file-fallback', 'Project library unavailable');
   const report = await collectDiagnostics();
-  assert.equal(report.display, null);
   assert.equal(report.storageMode, 'file-fallback');
   assert.match(formatReport(report), /Storage error: Project library unavailable/);
   assert.doesNotMatch(formatReport(report), /Display and posture/);

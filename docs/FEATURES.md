@@ -53,7 +53,7 @@ A complete list of features in OpenDraft.
 
 ## Backups
 
-- **Automatic Backups** -- Timestamped copies of your script written to a folder you choose, on an interval you set (desktop, iPad/iPhone and Android; on mobile a copy is also written whenever you leave the app)
+- **Automatic Backups** -- Timestamped copies of your script written to a folder you choose, on an interval you set
 - **Back Up Now** -- Pin the current moment on demand; manual backups are never deleted by the retention limit
 - **Recover Backup** -- Browse every snapshot, preview it, and restore it as a new script or over the current one
 - **Complete snapshots** -- Backups carry notes, tags, beats, character profiles and images, so a restore brings the script back whole
@@ -75,7 +75,7 @@ A complete list of features in OpenDraft.
 - **Paste as Fountain** -- Paste Fountain markup straight into the script as real elements
 - **PDF** -- Export with proper screenplay formatting, and import a screenplay PDF back into editable elements, checking and bulk-fixing misread lines in an Import Preview first
 - **Highland (.highland), WriterDuet (.wdz), Celtx (.celtx)** -- Import, for writers switching from those apps
-- **Open in place** -- Edit a `.fdx`, `.fountain`, `.fadein`, `.osf`, `.odraft` or `.txt` where it lives and save straight back to it, on desktop and mobile
+- **Open in place** -- Edit a `.fdx`, `.fountain`, `.fadein`, `.osf`, `.odraft` or `.txt` where it lives and save straight back to it
 
 ## Editing Tools
 
@@ -98,15 +98,13 @@ A complete list of features in OpenDraft.
 
 ## Windows & Files
 
-- **Multiple Windows** -- A second window on the desktop, on iPad, and on Android 12L and later, for writing in one script while reading another
+- **Multiple Windows** -- A second Electron window for writing in one script while reading another
 - **One script, one window** -- Opening a screenplay that is already open elsewhere offers to switch to that window rather than open a copy that would save over it
 - **Recover unsaved work** -- A per-window snapshot of the document you are editing, offered back if the app is closed or shut down before you saved
 
 ## Platform Support
 
-- **Desktop** -- macOS (Apple Silicon), Windows, Linux (Debian, Fedora, AppImage)
-- **Mobile** -- iOS (App Store) and Android (Google Play)
-- **Browser** -- Self-hosted web version with full functionality
+- **Desktop** -- Electron on macOS and Windows
 - **Offline** -- Everything works without an internet connection
 
 ## Languages

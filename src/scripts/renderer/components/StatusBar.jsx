@@ -4,7 +4,6 @@ import { FaChevronUp } from 'react-icons/fa';
 import { useEditorStore } from '../stores/editorStore.js';
 import { useSuggestModeStore } from '../stores/suggestModeStore.js';
 import { isStatusItem, splitBySide, } from '../utils/toolbarLayout.js';
-import { FOLD_CHANGE_EVENT } from '../utils/foldPosture.js';
 import { FooterControls } from './Toolbar.jsx';
 import { StatusItem } from './StatusItems.jsx';
 
@@ -91,9 +90,7 @@ function outerWidth(el) {
 
 
 /**
- * Whether the footer is the narrow strip: its own width, so a foldable held as
- * a book (whose footer spans only the left half) counts, as does a narrow
- * window, not just a phone.
+ * Whether the footer needs its compact layout at its current width.
  */
 function useNarrowFooter(ref) {
   const [narrow, setNarrow] = useState(false);
@@ -102,11 +99,10 @@ function useNarrowFooter(ref) {
     if (!el) return;
     const measure = () => {
       try {
-        const book = document.documentElement.classList.contains('fold-book');
         const width = el.getBoundingClientRect().width;
         // A footer not laid out yet (width 0) keeps its last answer.
-        if (width === 0 && !book) return;
-        setNarrow(book || width <= NARROW_FOOTER_MAX_WIDTH);
+        if (width === 0) return;
+        setNarrow(width <= NARROW_FOOTER_MAX_WIDTH);
       } catch (err) {
         console.warn('[StatusBar] could not measure the footer', err);
       }
@@ -120,11 +116,9 @@ function useNarrowFooter(ref) {
       console.warn('[StatusBar] ResizeObserver unavailable; measuring on resize only', err);
     }
     window.addEventListener('resize', measure);
-    window.addEventListener(FOLD_CHANGE_EVENT, measure);
     return () => {
       observer?.disconnect();
       window.removeEventListener('resize', measure);
-      window.removeEventListener(FOLD_CHANGE_EVENT, measure);
     };
   }, [ref]);
   return narrow;

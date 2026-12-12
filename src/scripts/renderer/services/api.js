@@ -17,16 +17,7 @@ export const api = {};
 
 export async function initStorage() {
   const { setCompat } = await import('./compat.js');
-  // Load the local filesystem and project library only on desktop.
-  const { isNativeApp } = await import('./platform.js');
   const { useStorageStatusStore } = await import('../stores/storageStatusStore.js');
-
-  if (!isNativeApp()) {
-    const { createFallbackStorage } = await import('./fallback-storage.js');
-    Object.assign(api, createFallbackStorage());
-    useStorageStatusStore.getState().setMode('browser-fixture');
-    return;
-  }
 
   try {
     // Fall back if desktop persistence cannot initialize.
@@ -108,7 +99,7 @@ export async function initStorage() {
         fileErr instanceof Error ? fileErr.message : String(fileErr)
       }`;
       setCompat('storage', 'Storage', 'fallback',
-        'OpenDraft project files', 'localStorage (browser fallback)',
+        'OpenDraft project files', 'localStorage (emergency fallback)',
         reason);
       useStorageStatusStore.getState().setMode('localstorage-fallback', reason);
     }

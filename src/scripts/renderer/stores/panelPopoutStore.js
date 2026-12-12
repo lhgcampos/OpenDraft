@@ -17,7 +17,7 @@
  */
 import { getDesktop } from '../desktop/bridge.js';
 import { create } from 'zustand';
-import { isNativeApp, isNativeMobile } from '../services/platform.js';
+import { isNativeApp } from '../services/platform.js';
 import { availableMonitorsOnDesktop } from '../services/desktopWindowApi.js';
 import { cascade, mirrorDocument, forwardShortcut, parseBounds, placePanelWindow, popupFeatures,
  } from '../utils/panelPopoutDom.js';
@@ -54,11 +54,7 @@ function panelLog(level, message, error) {
 }
 
 export async function refreshPanelDisplays() {
-  // Phones and tablets have no panel windows to place. On iOS the monitor
-  // query is also fatal: tao's MonitorHandle asserts the main thread, Tauri's
-  // availableMonitors answers on a worker, and the panic aborts the app at
-  // launch (2.16.0 TestFlight).
-  if (!isNativeApp() || isNativeMobile()) return;
+  if (!isNativeApp()) return;
   try {
     const { getCurrentWindow } = await import('../desktop/window.js');
     const editor = getCurrentWindow();
@@ -84,11 +80,7 @@ export async function refreshPanelDisplays() {
 }
 
 export function canPopOutPanels() {
-  if (typeof window === 'undefined' || typeof window.open !== 'function') return false;
-  if (isNativeApp()) return !isNativeMobile();
-  const ua = navigator.userAgent || '';
-  if (/android|iphone|ipad|ipod|mobile/i.test(ua)) return false;
-  return !(/macintosh/i.test(ua) && (navigator.maxTouchPoints ?? 0) > 1);
+  return isNativeApp() && typeof window.open === 'function';
 }
 
 function readBounds(key) {
@@ -127,15 +119,8 @@ function originBounds(origin) {
   }
   const { area } = origin;
   if (!(area.width > 0 && area.height > 0)) return null;
-  let page;
-  if (isNativeApp()) {
-    if (!appEditorContent) return null;
-    page = appEditorContent;
-  } else {
-    // A browser's page starts below its toolbars, inside its side borders.
-    const side = Math.max(0, (window.outerWidth - window.innerWidth) / 2);
-    page = { left: window.screenX + side, top: window.screenY + Math.max(0, window.outerHeight - window.innerHeight - side) };
-  }
+  if (!appEditorContent) return null;
+  const page = appEditorContent;
   return {
     bounds: { left: page.left + area.left, top: page.top + area.top, width: area.width, height: area.height },
     content: true,
@@ -143,7 +128,7 @@ function originBounds(origin) {
 }
 
 function editorBounds() {
-  if (isNativeApp() && appEditorBounds) return appEditorBounds;
+  if (appEditorBounds) return appEditorBounds;
   return { left: window.screenX, top: window.screenY, width: window.outerWidth, height: window.outerHeight };
 }
 
@@ -294,7 +279,7 @@ export const usePanelPopoutStore = create((set, get) => {
     windows: {},
     placed: {},
 
-    popOut: (panel, title, from, origin) => {
+    popOut: (panel, title, origin) => {
       const { windows, placed } = get();
       const current = placed[panel] ? windows[placed[panel]] : undefined;
       if (current && current.panels.length === 1 && !current.window.closed) { current.window.focus(); return true; }
@@ -307,23 +292,17 @@ export const usePanelPopoutStore = create((set, get) => {
       const start = saved ? null : origin ? originBounds(origin) : null;
       const content = !!start?.content;
       const bounds = cascade(placePanelWindow(saved ?? start?.bounds ?? null, editorBounds(), editorScreen(),
-        isNativeApp() ? displays : null, DEFAULT_SIZE), openWindows);
+        displays, DEFAULT_SIZE), openWindows);
       const id = `${pageId}-${nextWindow++}`;
-      // A browser lets a click open a window only from the window clicked in;
-      // the desktop app opens every panel window through the editor's own.
-      const opener = !isNativeApp() && from && !from.closed ? from : window;
       let win = null;
       try {
-        // 'about:blank', not '': WebKit hands the desktop app an empty URL for
-        // window.open(''), which Tauri cannot parse and so refuses the window
-        // before its new-window handler is asked. about:blank still shares this
-        // page's origin, so the window's document can be written to.
-        win = opener.open('about:blank', `opendraft-panel-${id}`, popupFeatures(bounds));
+        // Electron grants named panel windows a blank document with the editor as opener.
+        win = window.open('about:blank', `opendraft-panel-${id}`, popupFeatures(bounds));
       } catch (error) {
         panelLog('error', 'window.open failed:', error);
       }
       if (!win) {
-        panelLog('warn', `No window opened for "${panel}" (refused by the app or a pop-up blocker).`);
+        panelLog('warn', `No window opened for "${panel}".`);
         return false;
       }
       try {
@@ -347,19 +326,15 @@ export const usePanelPopoutStore = create((set, get) => {
         });
         if (out.emptied) shut(out.emptied);
         opened.focus();
-        if (isNativeApp()) {
-          // The app places the window exactly (the page's features cannot,
-          // across displays, in the macOS web view) and from now on says
-          // where it is. False: the browser engine handles that (Windows).
-          nativeFrames.set(id, bounds);
-          getDesktop().placePanelWindow({ id, frame: bounds, content })
-            .then((managed) => {
-              panelLog('info', `window ${id} (${panel}) opened at ${JSON.stringify(bounds)}; app manages it: ${managed}`);
-              if (!managed) { nativeFrames.delete(id); return; }
-              if (nativeFrames.has(id)) watchNativeFrames();
-            })
-            .catch((error) => panelLog('warn', 'The app did not take the panel window:', error));
-        }
+        // Use Electron window bounds for placement and monitor changes.
+        nativeFrames.set(id, bounds);
+        getDesktop().placePanelWindow({ id, frame: bounds, content })
+          .then((managed) => {
+            panelLog('info', `window ${id} (${panel}) opened at ${JSON.stringify(bounds)}; app manages it: ${managed}`);
+            if (!managed) { nativeFrames.delete(id); return; }
+            if (nativeFrames.has(id)) watchNativeFrames();
+          })
+          .catch((error) => panelLog('warn', 'The app did not take the panel window:', error));
         return true;
       } catch (error) {
         panelLog('error', 'Could not set up the panel window:', error);

@@ -1,4 +1,3 @@
-import { onlineServicesEnabled } from './services/onlinePolicy.js';
 import { useEffect, useSyncExternalStore } from 'react';
 import ExternalSaveReview from './components/ExternalSaveReview.jsx';
 import { Routes, Route } from 'react-router-dom';
@@ -8,7 +7,6 @@ import ProjectList from './components/ProjectList.jsx';
 import ProjectView from './components/ProjectView.jsx';
 import SettingsPage from './components/SettingsPage.jsx';
 import Toast from './components/Toast.jsx';
-import UpdateBanner from './components/UpdateBanner.jsx';
 import StorageFallbackDialog from './components/StorageFallbackDialog.jsx';
 import SaveErrorDialog from './components/SaveErrorDialog.jsx';
 import OneDriveWarningDialog from './components/OneDriveWarningDialog.jsx';
@@ -26,7 +24,6 @@ import './styles/tableRead.css';
 
 function App() {
   useSyncExternalStore(pluginRegistry.subscribe, pluginRegistry.getRevision, pluginRegistry.getRevision);
-  const online = onlineServicesEnabled();
   const pluginRoutes = pluginRegistry.getRoutes();
 
   // On every screen, a file dropped outside a drop target must not make the
@@ -44,7 +41,6 @@ function App() {
 
   return (
     <>
-      {online && <UpdateBanner />}
       <Routes>
         <Route path="/" element={<ScreenplayEditor />} />
         <Route path="/projects" element={<ProjectListC />} />

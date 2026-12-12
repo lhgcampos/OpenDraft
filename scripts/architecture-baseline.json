@@ -112,7 +112,6 @@
   "retired-package-import | src/scripts/renderer/addons/dictation/services/whisperWorker.js | @huggingface/transformers",
   "retired-package-import | src/scripts/renderer/services/tts/kokoroWorker.js | @huggingface/transformers",
   "retired-package-import | src/scripts/renderer/services/tts/kokoroWorker.js | kokoro-js",
-  "retired-platform-script | package.json | build:web",
   "unsandboxed-window | src/desktop_shell_runtime.js | 1",
   "unsandboxed-window | src/desktop_shell_runtime.js | 2"
 ]

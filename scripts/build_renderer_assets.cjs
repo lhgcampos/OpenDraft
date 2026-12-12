@@ -7,17 +7,17 @@ const { rtlPlugins } = require('./renderer_rtl.cjs');
 const { buildTimePlugins } = require('./renderer_plugins.cjs');
 
 const root = path.resolve(__dirname, '..');
-const html = path.join(root, 'src/index.html');
-const desktop = !process.argv.includes('--web');
+if (process.argv.includes('--web') || process.argv.includes('--test-fixtures')) {
+  throw new Error('The renderer build targets Electron only.');
+}
 const dev = process.argv.includes('--dev');
-const webTestFixtures = !desktop && process.argv.includes('--test-fixtures');
-const target = process.env.BUILD_TARGET || (desktop ? 'chrome140' : 'safari15');
+const target = process.env.BUILD_TARGET || 'chrome140';
 const outDirOption = process.argv.indexOf('--out-dir');
 const explicitOutput = outDirOption === -1 ? null : process.argv[outDirOption + 1];
 if (outDirOption !== -1 && (!explicitOutput || explicitOutput.startsWith('--'))) {
   throw new Error('--out-dir requires a directory');
 }
-const output = explicitOutput ? path.resolve(explicitOutput) : path.join(root, desktop ? 'src/generated' : 'dist/web');
+const output = explicitOutput ? path.resolve(explicitOutput) : path.join(root, 'src/generated');
 const rendererSource = path.join(root, 'src/scripts/renderer');
 const publicSource = path.join(root, 'src/public');
 
@@ -39,7 +39,7 @@ function rendererStyles() {
         resolveDir: path.dirname(file),
       }));
       build.onResolve({ filter: /^\/fonts\// }, ({ path: file }) => ({
-        path: desktop ? `..${file}` : file,
+        path: `..${file}`,
         external: true,
       }));
     },
@@ -104,7 +104,6 @@ async function main() {
         editor: moduleFile('main'),
         'kokoro-worker': moduleFile('services/tts/kokoroWorker'),
         'whisper-worker': moduleFile('addons/dictation/services/whisperWorker'),
-          ...(webTestFixtures ? { 'browser-fixtures': moduleFile('test/browser-fixtures') } : {}),
       },
       outdir: path.join(staging, 'assets'),
       entryNames: '[name]',
@@ -128,19 +127,11 @@ async function main() {
       plugins: [rendererStyles(), buildTimePlugins(rendererSource)],
     });
     await copyRuntimeAssets(staging);
-    if (desktop) {
-      await copyManual(staging);
-    } else {
-      // The web server serves the same HTML at each React Router route.
-      const template = await fs.readFile(html, 'utf8');
-      await fs.writeFile(path.join(staging, 'index.html'), template
-        .replace(/^    <meta http-equiv="Content-Security-Policy".*\n/m, '')
-        .replaceAll('./generated/', '/'));
-    }
+    await copyManual(staging);
     await fs.chmod(staging, 0o755);
     await fs.rm(output, { recursive: true, force: true });
     await fs.rename(staging, output);
-    console.log(`Built ${desktop ? 'desktop' : 'web'} renderer at ${path.relative(root, output)}`);
+    console.log(`Built desktop renderer at ${path.relative(root, output)}`);
   } finally {
     await fs.rm(staging, { recursive: true, force: true });
   }

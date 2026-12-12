@@ -1,12 +1,8 @@
-import { desktopBridge } from '../desktop/bridge.js';
-
-/** The desktop host ships without a network provider. The web host has its own service configuration. */
+// The Electron renderer uses the local library and bundled assets.
 export function onlineServicesEnabled() {
-  return desktopBridge() === undefined;
+  return false;
 }
 
 export function requireOnlineServices() {
-  if (!onlineServicesEnabled()) {
-    throw new Error('Online services are disabled in OpenDraft Desktop.');
-  }
+  throw new Error('Online services are disabled in OpenDraft Desktop.');
 }

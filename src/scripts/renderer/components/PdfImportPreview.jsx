@@ -31,9 +31,6 @@ const OVERSCAN = 12;
 const HISTORY_LIMIT = 50;
 
 
-const isPhone = () => typeof document !== 'undefined' && document.documentElement.classList.contains('phone');
-
-
 export const PdfImportPreviewDialog = ({ filename, parsed, onImport, onCancel }) => {
   const { t } = useTranslation(['tools', 'common']);
   const rowPrefix = useId();
@@ -50,8 +47,7 @@ export const PdfImportPreviewDialog = ({ filename, parsed, onImport, onCancel })
    * active row would otherwise move invisibly. */
   const [keyboardNav, setKeyboardNav] = useState(false);
 
-  // Row height follows the layout: a phone row has to be a finger tall.
-  const [rowHeight] = useState(() => (isPhone() ? 44 : 28));
+  const rowHeight = 28;
   const listRef = useRef(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState(400);

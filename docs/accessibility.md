@@ -1,9 +1,7 @@
 # Keyboard and accessibility foundations
 
-OpenDraft's interface supports keyboard operation without a foldable, Apple
-device, microphone, or another person. This document describes the implemented
-behavior and the automated checks; it is not a claim of complete WCAG or
-screen-reader conformance.
+OpenDraft's Electron interface supports keyboard operation. This document
+describes the desktop behavior and the automated checks.
 
 ## Using the interface
 
@@ -13,13 +11,12 @@ screen-reader conformance.
   Escape uses the existing dismissal handler, including busy and mandatory-choice
   guards. Closing returns focus when the command has not deliberately moved it
   elsewhere. Nested dialogs restore their parent's scope. Native dialogs keep
-  browser modality and participate in the same popup/notification layering.
+  system modality and participate in the same popup/notification layering.
 - Grammar tabs use Left/Right, Home and End; directions mirror in RTL. Plugin
   tabs use Up/Down, Home and End. Enter/Space selects a plugin tab; the close
   button collapses it. Tabs reference labelled panels, including inactive shells
   for lazily rendered plugin content. Removal of a focused plugin returns focus
   to a surviving tab without opening its panel, or the editor if none remain.
-  The existing foldable dock continues moving its stable portal hosts without remounting panel content.
 - Focusable sidebar splitters support Left/Right in 10-pixel steps, Home for
   minimum width, and End for maximum width. Their ARIA values match pointer
   limits and directions mirror with the interface.
@@ -46,8 +43,7 @@ screen-reader conformance.
   editor's per-keystroke word counts and autosave cycles are not live regions.
 - Focus rings remain visible, forced colors retain control boundaries and
   selected states, and reduced motion suppresses interface animation. Writing
-  areas retain their caret without a permanent focus outline. Mobile viewport
-  zoom changes are deferred for separate phone/WebView validation. Contrast
+  areas retain their caret without a permanent focus outline. Contrast
   corrections cover the audited editor, dialog buttons, selected options and grammar severity badges.
 
 The workspace Layout dialog exposes a labelled panel for every tab, including
@@ -74,74 +70,28 @@ show how the selected choice stays in place as focus moves.
 
 ## Automated verification
 
-From the repository root, install frontend dependencies and Python Playwright,
-then run Vite in a separate terminal:
+Run from the repository root on macOS or Windows.
 
 ```sh
-npm ci --prefix frontend
-python -m pip install playwright==1.62.0
-python -m playwright install --with-deps chromium webkit
-npm run dev --prefix frontend -- --host 127.0.0.1 --port 5173
+npm ci
+npm run build:renderer
+npm run test:desktop
 ```
 
-Run the browser checks:
+The Electron suite opens native windows with temporary local profiles. It
+covers keyboard entry and navigation in the menu bar, formatting a selection
+and undoing it, focus within Page Setup and its size picker, focus restoration
+after Escape, tab focus when the workspace dialog becomes narrow, and changing
+a local autosave preference by keyboard. It uses
+axe-core to audit the editor in light and dark themes and the workspace dialog
+against WCAG 2 A/AA, 2.1 AA and 2.2 AA rules.
 
-```sh
-OPENDRAFT_TEST_URL=http://127.0.0.1:5173/ python test-script/accessibility/regressions.py
-OPENDRAFT_BROWSER=webkit OPENDRAFT_TEST_URL=http://127.0.0.1:5173/ python test-script/accessibility/regressions.py
-```
+The same suite uses synthetic screenplays to check native file opening, typing
+and undo in a 150-page document with Navigator and spellcheck enabled and
+disabled, local saving and recovery, and Navigator pop-out. The Electron
+Desktop workflow runs these checks on macOS and Windows.
 
-`OPENDRAFT_CHROMIUM` optionally selects a Chromium executable. Otherwise the
-suite uses system Chromium when available, then Playwright's bundled Chromium.
-`OPENDRAFT_BROWSER=webkit` uses Playwright's Linux WebKit build instead. CDP
-foldable emulation and the native AX shortcut-property assertion run only in
-Chromium; shortcut attributes, roles and radio behavior run in both engines. All script text and notifications are synthetic. `OPENDRAFT_A11Y_OUTPUT` selects
-the directory for axe JSON evidence; the default is a temporary directory.
-Reports retain the existing `meta-viewport` violation, explicitly recorded as
-`deferred` while viewport changes await phone/WebView validation. No rule is
-disabled; the regression assertion rejects every other violation and checks
-that the deferred finding targets only the viewport metadata.
-
-The suite uses real Chromium and WebKit keyboard events and pinned axe-core 4.14.0 with
-WCAG 2 A/AA, 2.1 AA and 2.2 AA tags. It audits defined editor/dialog/popup states,
-including light/dark editor themes, Page Setup, Header & Footer, Diagnostics,
-grammar tabs, reports, Script Health, font/color popups and feedback. The
-signed-out Settings page (both themes), empty project list, New Project dialog,
-PDF export range/pick/watermark controls and PDF import preview are also audited.
-Import preview uses a synthetic parsed document; Cancel preserves the script,
-and exports are cancelled without writing a file. Additional
-checks cover nested scopes, unavailable native `inert`, busy dismissal guards,
-active-descendant targets, splitter values, plugin removal, reduced motion and
-forced colors. The 200% reflow check uses CSS zoom; it does not claim browser-UI
-zoom or physical-device validation. Existing menu and foldable browser suites
-provide the integration coverage for their own interactions.
-
-The accessibility workflow has independent Chromium/WebKit jobs and uploads
-engine-labelled axe evidence. Each runs 30 accessibility cases, 16 menu cases,
-and four long-script scenarios; Chromium also runs two foldable plugin cases.
-See [the long-script checks](../test-script/long-script/README.md) for the
-Navigator/spellcheck combinations. This adds Linux WebKit coverage, not native
-Fedora/WebKitGTK, Safari, GPU or system-keyboard validation.
-
-Settings URL fields, saving/invite selectors, project sorting/name and export
-fields use their existing translated labels. Primary Settings/project buttons
-use the contrast-tested action color. The import-preview listbox exposes active
-rows and selection itself, without nested focusable checkbox controls. Its
-visual marks retain pointer toggling. Arrows select, Home/End go to the ends,
-Ctrl/Meta+arrows move the active row without clearing a multiple selection.
-A visible outline marks that row while the list has keyboard focus, and after
-any navigation key once the list was clicked (browsers don't count Ctrl/Meta+
-arrows as keyboard use for `:focus-visible`). Space
-(also Ctrl/Meta+Space) toggles that row. Shift+arrows extend the selection;
-Shift+Home/End includes every unlocked visible row through the respective end,
-including rows outside the virtualized viewport. Ctrl/Meta+A selects all unlocked
-rows in the current filter.
-
-The accessibility workflow runs without device credentials. An axe pass does
-not establish speech output, braille behavior, native WebView compatibility,
-every possible document/theme state, or full WCAG conformance. Actual assistive
-technology interoperability remains a separate validation activity and is not
-required to run these regressions.
+Speech output and braille behavior require validation with assistive technology.
 
 ## WAI-ARIA sources
 
@@ -157,6 +107,6 @@ adding ARIA roles without their required behavior:
   [toolbar](https://www.w3.org/WAI/ARIA/apg/patterns/toolbar/) guidance.
 - [w3c-cg/aria-at](https://github.com/w3c-cg/aria-at): assistive-technology
   interoperability tests. Its initial scope is manual testing of desktop screen
-  readers, so those results are kept separate from these browser checks.
+  readers, so those results are kept separate from the Electron suite.
 - [axe-core](https://github.com/dequelabs/axe-core): automated rules, with the
   limits above. No screen-reader test result is inferred from an axe result.

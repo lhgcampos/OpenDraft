@@ -33,8 +33,6 @@ import { RETEXT_CATEGORY_META } from '../editor/grammar/retextProvider.js';
 import { useFormattingTemplateStore } from '../stores/formattingTemplateStore.js';
 import { getCurrentElementRule, getLockedFormatting } from '../utils/effectiveFormatting.js';
 import { pasteAsFountain } from '../utils/pasteFountain.js';
-import { supportsApplePencil } from '../services/platform.js';
-import { requestHandwriting } from '../utils/handwriting.js';
 import { formatShortcut } from '../utils/shortcuts.js';
 import { useSettingsStore } from '../stores/settingsStore.js';
 import {
@@ -649,13 +647,6 @@ const ScriptContextMenu = ({
     onClose();
   };
 
-  // The menu is dismissed first: it is drawn over the page, and the sheet that
-  // replaces it needs the screen.
-  const handleHandwriting = useCallback(() => {
-    onClose();
-    requestHandwriting();
-  }, [onClose]);
-
   return (
     <div
       ref={menuRef}
@@ -756,13 +747,6 @@ const ScriptContextMenu = ({
         <span>{t('contextMenu.pasteAsFountain')}</span>
         <span className="ctx-shortcut">{shift}{mod}V</span>
       </div>
-      {/* Handwriting — on an iPad this menu is opened with three fingers, which
-          is the one gesture that works whether or not a keyboard is showing. */}
-      {supportsApplePencil() && (
-        <div className="ctx-item" onClick={handleHandwriting}>
-          <span>{t('contextMenu.handwriting')}</span>
-        </div>
-      )}
       <div className="ctx-separator" />
 
       {/* Selection */}

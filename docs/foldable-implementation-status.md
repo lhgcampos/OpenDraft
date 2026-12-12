@@ -1,5 +1,8 @@
 # Foldable implementation and validation
 
+Historical reference. OD-002C retired the mobile runtime and its browser harness.
+
+
 Tracks implementation against [the design](foldable-support-design.md) and
 [#231](https://github.com/Proteus-Technologies-Private-Limited/OpenDraft/issues/231).
 The proposal remains the acceptance checklist; this document does not mark

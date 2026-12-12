@@ -25,7 +25,7 @@ import { ScriptNoteMark, TagMark, AvKeymap, AvCueDecorations, StartsNewPage, Boo
 import { baseScreenplayExtensions, screenplayFormattingExtensions, screenplayAlignment, screenplayBlockExtensions, screenplayElementTypes as ALL_ELEMENT_TYPES } from '../editor/screenplaySchema.js';
 import { ElementNumbers, ELEMENT_NUMBERS_REFRESH } from '../editor/extensions/ElementNumbers.js';
 import { FocusMode, FOCUS_MODE_REFRESH, FOCUS_MODE_SHORTCUT } from '../editor/extensions/FocusMode.js';
-import { onBrowserFullscreenExit, setAppFullscreen } from '../services/fullscreen.js';
+import { setAppFullscreen } from '../services/fullscreen.js';
 import { getElementNumberingRules } from '../utils/elementNumbers.js';
 import { registerAvCellPicker, isInAvCell, AV_BASE_CELL_ELEMENT_IDS } from '../editor/extensions/AvBlock.js';
 import { avCellElementRules } from '../utils/avCellElements.js';
@@ -40,7 +40,6 @@ import { createPaginationPlugin, getPageMetrics, activeTemplateHints } from '../
 
 
 import { createContdCasePlugin } from '../editor/contdCase.js';
-import { installMobileMouseSelection } from '../editor/mobileMouseSelection.js';
 import { buildImageAttrs, insertImageNode, warnIfImageDegraded } from '../utils/insertImage.js';
 import { demoteDataUrlsToScratch, promoteScratchImages } from '../services/promoteScratchAssets.js';
 import { docHasInlineImageBytes, docHasScratchImages } from '../utils/scratchRefs.js';
@@ -59,11 +58,26 @@ import { usePanelPopoutStore } from '../stores/panelPopoutStore.js';
 import StoryMap from './StoryMap.jsx';
 import ScriptStatistics from './ScriptStatistics.jsx';
 import TableReadPanel from './TableReadPanel.jsx';
-import FoldablePanelDock, { } from './FoldablePanelDock.jsx';
 import CompanionPane from './CompanionPane.jsx';
-import { companionView, foldCompanionPlacement } from '../utils/foldCompanion.js';
+import { companionView } from '../utils/companionView.js';
+import { movePanelHost } from '../utils/movePanelHost.js';
+import { createPortal } from 'react-dom';
 import WorkspaceDock, { } from './WorkspaceDock.jsx';
 import { useCompactViewport } from '../hooks/useWorkspaceDocks.js';
+// Keep the pane mounted when it moves between the main view and a split.
+function CompanionMount({ target, children }) {
+  const [host] = useState(() => {
+    const element = document.createElement('div');
+    element.className = 'companion-pane-host';
+    return element;
+  });
+  useLayoutEffect(() => {
+    if (target.current) movePanelHost(host, target.current);
+  }, [host, target]);
+  useLayoutEffect(() => () => host.remove(), [host]);
+  return createPortal(children, host);
+}
+
 /** Add-on panels come and go at runtime (an add-on switched on, or removed), and
  *  the dock decides from their count whether to show the Add-ons panel. */
 const subscribeAddOnPanels = (listener) => pluginRegistry.subscribe(listener);
@@ -78,10 +92,6 @@ const addOnPanelCount = () => {
 import LayoutDialog from './LayoutDialog.jsx';
 import { panelOpenIn } from '../utils/panelActions.js';
 import { BUILT_IN_PANELS, isNavigatorPanel, movePanelToNewGroup, visibleGroups } from '../utils/workspaceLayout.js';
-import { useFoldState } from '../hooks/useFoldState.js';
-import { useFoldWritingPadDock } from '../hooks/useFoldWritingPadDock.js';
-import { FOLD_CHANGE_EVENT, FOLD_WILL_CHANGE_EVENT, isFoldableDevice } from '../utils/foldPosture.js';
-import { foldLayout, FOLD_NAV_WIDTH } from '../utils/foldLayout.js';
 import VoiceProviderDialog from './VoiceProviderDialog.jsx';
 import { TableReadHighlight } from '../editor/extensions/TableReadHighlight.js';
 import { useTableReadStore } from '../stores/tableReadStore.js';
@@ -109,9 +119,6 @@ import GrammarRulesPanel from './GrammarRulesPanel.jsx';
 import ScriptContextMenu from './ScriptContextMenu.jsx';
 import RenameCharacterDialog from './RenameCharacterDialog.jsx';
 import BookmarkDialog from './BookmarkDialog.jsx';
-import ScribbleInput from './ScribbleInput.jsx';
-import PencilCaret from './PencilCaret.jsx';
-import SelectionHandles from './SelectionHandles.jsx';
 import { useFootnotePlan } from '../hooks/useFootnotePlan.js';
 import { footnotePlanSignature, } from '../utils/footnotes.js';
 import { createFootnoteMarkerPlugin } from '../editor/footnoteMarkers.js';
@@ -128,7 +135,6 @@ const ESC_OWNERS = '.dialog-overlay, .menu-dropdown, .menu-bar--floating, .smart
 /** Shared empty list, so "nothing prints" never re-renders the overlays. */
 const NO_FOOTNOTE_PAGES = [];
 const NO_ENDNOTE_PAGES = [];
-import { HANDWRITING_EVENT } from '../utils/handwriting.js';
 import { ELEMENT_MENU_EVENT } from '../utils/elementMenu.js';
 import { insertMacro, macroForEvent } from './macroActions.js';
 import { formatShortcut, matchesShortcut } from '../utils/shortcuts.js';
@@ -225,10 +231,9 @@ import CompareVersionPicker from './CompareVersionPicker.jsx';
 import ZoomPanel from './ZoomPanel.jsx';
 import { captureZoomAnchor, isMultiTouch, restoreZoomAnchor, } from '../utils/zoomAnchor.js';
 import { isNoteResolved } from '../utils/noteThreads.js';
-import { useIsTouchDevice, useSwipeEdge, usePinchZoom } from '../hooks/useTouch.js';
+import { useIsTouchDevice, usePinchZoom } from '../hooks/useTouch.js';
 import { useSettingsStore } from '../stores/settingsStore.js';
 import { useLinkedFileStore, autoSaveAppliesToOpenDocument } from '../stores/linkedFileStore.js';
-import { getOS, isIpad, isNativeApp, isDesktopApp, needsSelectionHandles } from '../services/platform.js';
 import { reportSaveError } from '../stores/saveErrorStore.js';
 import { pluginRegistry } from '../plugins/registry.js';
 import { createTrackChangesPlugin, trackChangesPluginKey } from '../editor/trackChanges.js';
@@ -452,10 +457,10 @@ const ScreenplayEditor = () => {
     zoomLevel, setZoomLevel, fontFamily, fontSize, pageLayout, tagsVisible, notesVisible,
     viewLayout,
     beatBoardOpen, statisticsOpen, indexCardsOpen,
-    splitScreenOpen, splitScreenMode, splitScreenPane, splitScreenActivation,
+    splitScreenOpen, splitScreenMode, splitScreenPane,
     storyMapOpen, toggleStoryMap,
     outlineOpen,
-    navigatorOpen, toggleNavigator, scriptNotesOpen, toggleScriptNotes,
+    navigatorOpen, scriptNotesOpen,
     characterProfilesOpen, tagsPanelOpen, locationDatabaseOpen, sceneDetailsOpen, dialogueTunerOpen,
     spellCheckEnabled, spellModalOpen, setSpellModalOpen,
     grammarCheckEnabled, grammarModalOpen, setGrammarModalOpen,
@@ -466,19 +471,12 @@ const ScreenplayEditor = () => {
     showRevisionColors,
     saveStatus, saveError, setSaveStatus,
   } = useEditorStore();
-  const foldState = useFoldState();
-  const foldToolbarMode = useEditorStore(s => s.toolbarMode);
-  const [foldPlugin, setFoldPlugin] = useState(null);
-  const foldDock = foldState.foldable && (foldState.size === 'wide' || foldState.fold !== 'flat');
-  const tableReadHome = useRef(null);
   const companionSplitHome = useRef(null);
   const companionMainHome = useRef(null);
   const companion = companionView({ outlineOpen, beatBoardOpen, indexCardsOpen,
     statisticsOpen, splitScreenOpen, splitScreenPane }, isHistoryMode);
-  const companionPlacement = foldCompanionPlacement(foldState);
-  const companionDocked = !!companion.pane && companionPlacement !== null;
-  const companionMain = !!companion.pane && companion.main && !companionDocked;
-  const companionSplit = !!companion.pane && !companionMain && !companionDocked;
+  const companionMain = !!companion.pane && companion.main;
+  const companionSplit = !!companion.pane && !companionMain;
   const statisticsMain = !isHistoryMode && !outlineOpen && statisticsOpen;
   const tableReadOpen = useTableReadStore((s) => s.open);
   const storyTimelineOpen = useEditorStore((s) => s.storyTimelineOpen);
@@ -545,31 +543,18 @@ const ScreenplayEditor = () => {
 
   const suggestionsPanelOpen = useSuggestModeStore((s) => s.panelOpen);
   const rightPanelVisible = scriptNotesOpen || characterProfilesOpen || tagsPanelOpen || locationDatabaseOpen || sceneDetailsOpen || dialogueTunerOpen || suggestionsPanelOpen;
-  const foldOpen = foldState.foldable && foldState.size === 'wide' && foldState.fold === 'flat';
-  const foldRightColumnVisible = rightPanelVisible || tableReadOpen || !!foldPlugin || companionDocked;
-  const foldNavigatorDocked = foldOpen && !(companionDocked && companionPlacement === 'side') && foldLayout(
-    foldState.viewportWidth, pageLayout.pageWidth * 96, navigatorOpen, foldRightColumnVisible,
-  ).dockNavigator;
-  const foldNavigationClass = foldOpen ? (foldNavigatorDocked ? ' fold-nav-docked' : ' fold-nav-overlay') : '';
-  const effectiveNavWidth = foldOpen ? (foldNavigatorDocked ? FOLD_NAV_WIDTH : 300) : navWidth;
-  // Layout › Panels places the panels in docks on a wide window. At 1100px
-  // and below the Navigator (and at 900px the right-hand panels) become
-  // overlays that slide in and out (screenplay.css), so narrower windows, a
-  // foldable's postures and phones keep that arrangement, slide included.
-  // useWorkspaceDocks.ts holds the breakpoint, shared with the places that offer the layouts.
+  // Wide windows dock the panels. Narrow windows use the existing overlays.
   const compactViewport = useCompactViewport();
   // Re-render when an add-on registers or removes a panel: only the dock knows
   // whether the Add-ons panel is open, and PluginPanelTabs (which listens too)
   // is not mounted until it is.
   const addOnPanels = useSyncExternalStore(subscribeAddOnPanels, addOnPanelCount, addOnPanelCount);
-  const dockLayout = !isHistoryMode && !foldDock && !compactViewport;
+  const dockLayout = !isHistoryMode && !compactViewport;
   const workspaceLayout = useEditorStore((s) => s.workspaceLayout);
-  // The saved drag width must not override the fixed foldable column width,
-  // including the min-width and the floating menu's positioning hint.
   useEffect(() => {
     // In the docks the Navigator may be anywhere; what matters to the floating
     // menu is whether something takes room on the left.
-    const left = dockLayout ? (startDockVisible ? navWidth : 0) : (navigatorOpen ? effectiveNavWidth : 0);
+    const left = dockLayout ? (startDockVisible ? navWidth : 0) : (navigatorOpen ? navWidth : 0);
     if (useEditorStore.getState().navPanelWidth !== left) useEditorStore.getState().setNavPanelWidth(left);
   });
 
@@ -588,7 +573,7 @@ const ScreenplayEditor = () => {
   const pageLayoutRef = useRef(pageLayout);
   pageLayoutRef.current = pageLayout;
   // Phone view: the same pages, reflowed to the screen (see ViewLayout).
-  const phoneView = viewLayout === 'phone' || (foldState.foldable && foldState.fold === 'book');
+  const phoneView = viewLayout === 'phone';
   // Speed view: the page's sheet with the page breaks taken out, for drafting.
   const speedView = viewLayout === 'speed';
   const phoneViewRef = useRef(phoneView);
@@ -600,21 +585,6 @@ const ScreenplayEditor = () => {
 
   // ── Touch gestures (must be after editorMainRef) ──
   const isTouch = useIsTouchDevice();
-  const ipad = isIpad();
-  useSwipeEdge({
-    edge: 'left',
-    // iPadOS can claim swipes from the physical edge, including for Stage Manager.
-    edgeInsetPx: ipad ? 24 : 0,
-    edgeZonePx: ipad ? 40 : 20,
-    onSwipe: toggleNavigator,
-    enabled: isTouch && !navigatorOpen,
-    maxWidthPx: ipad ? Infinity : 1100,
-  });
-  useSwipeEdge({
-    edge: 'right',
-    onSwipe: toggleScriptNotes,
-    enabled: isTouch && !rightPanelVisible,
-  });
   // Where the fingers are, for the zoom anchor below to hold still.
   const pinchFocusRef = useRef(null);
   usePinchZoom(editorMainRef, {
@@ -623,34 +593,8 @@ const ScreenplayEditor = () => {
       pinchFocusRef.current = focus;
       setZoomLevel(zoom);
     },
-    enabled: isTouch && (!beatBoardOpen || companionDocked),
+    enabled: isTouch && !beatBoardOpen,
   });
-
-  // 3-finger touch opens context menu on touch devices
-  useEffect(() => {
-    if (!isTouch) return;
-    const handleThreeFingerTouch = (e) => {
-      if (e.touches.length === 3) {
-        // Not inside the handwriting panel. It has its own selection and
-        // clipboard controls, and the field's native callout carries the
-        // Pencil's own gestures — opening the script's context menu on top of
-        // it would take both away.
-        if ((e.target )?.closest?.('.scribble-panel')) return;
-        e.preventDefault();
-        // Use center of the three touches as position
-        let cx = 0, cy = 0;
-        for (let i = 0; i < 3; i++) {
-          cx += e.touches[i].clientX;
-          cy += e.touches[i].clientY;
-        }
-        cx /= 3;
-        cy /= 3;
-        setCtxMenuState({ visible: true, position: { x: cx, y: cy }, spellInfo: null, grammarInfo: null });
-      }
-    };
-    document.addEventListener('touchstart', handleThreeFingerTouch, { passive: false });
-    return () => document.removeEventListener('touchstart', handleThreeFingerTouch);
-  }, [isTouch]);
 
   const zoomLevelRef = useRef(zoomLevel);
   // Keep the writer's place when zoom changes (issue #156). The store's
@@ -661,36 +605,6 @@ const ScreenplayEditor = () => {
   const zoomAnchorRef = useRef(null);
   // Until then, later reflows (fonts, remeasured page breaks) re-apply it.
   const zoomAnchorUntilRef = useRef(0);
-  const postureAnchorHeldRef = useRef(false);
-  useEffect(() => {
-    const beforeFold = () => {
-      if (!isFoldableDevice()) return;
-      const container = editorMainRef.current;
-      const root = pageRef.current?.querySelector('.ProseMirror');
-      if (!container || !root) return;
-      zoomAnchorRef.current = captureZoomAnchor(container, root);
-      // Pagination and font layout can finish much later on a long script.
-      // Keep this anchor until the writer navigates, rather than timing out.
-      postureAnchorHeldRef.current = true;
-      zoomAnchorUntilRef.current = performance.now() + 500;
-    };
-    const release = () => { postureAnchorHeldRef.current = false; zoomAnchorUntilRef.current = 0; };
-    const onInput = (event) => {
-      if (isMultiTouch(event)) return;
-      release();
-    };
-    const events = ['pointerdown', 'keydown', 'wheel', 'touchstart'];
-    window.addEventListener(FOLD_WILL_CHANGE_EVENT, beforeFold);
-    events.forEach(name => window.addEventListener(name, onInput, { capture: true, passive: true }));
-    const stopRead = useTableReadStore.subscribe((state, previous) => {
-      if (state.current !== previous.current || state.status !== previous.status) release();
-    });
-    return () => {
-      window.removeEventListener(FOLD_WILL_CHANGE_EVENT, beforeFold);
-      events.forEach(name => window.removeEventListener(name, onInput, true));
-      stopRead();
-    };
-  }, []);
   useEffect(() => {
     const unsub = useEditorStore.subscribe((state, prev) => {
       if (state.zoomLevel === prev.zoomLevel && state.viewLayout === prev.viewLayout) return;
@@ -703,8 +617,7 @@ const ScreenplayEditor = () => {
         // Mid-pinch, keep the anchor taken at the first step: re-capturing
         // after every step would let rounding creep the place away.
         const held = zoomAnchorRef.current;
-        const holdingPosture = held && held.el.isConnected && postureAnchorHeldRef.current;
-        if (!holdingPosture && !(focus && held && held.el.isConnected && performance.now() < zoomAnchorUntilRef.current)) {
+        if (!(focus && held && held.el.isConnected && performance.now() < zoomAnchorUntilRef.current)) {
           zoomAnchorRef.current = captureZoomAnchor(container, root, focus?.y);
         }
         zoomAnchorUntilRef.current = performance.now() + 500;
@@ -718,21 +631,21 @@ const ScreenplayEditor = () => {
   useLayoutEffect(() => {
     const container = editorMainRef.current;
     const anchor = zoomAnchorRef.current;
-    if (!container || !anchor || (!postureAnchorHeldRef.current && performance.now() >= zoomAnchorUntilRef.current)) return;
+    if (!container || !anchor || performance.now() >= zoomAnchorUntilRef.current) return;
     try {
       if (!restoreZoomAnchor(container, anchor)) zoomAnchorRef.current = null;
     } catch (err) {
       console.warn('[zoom] could not restore scroll anchor', err);
       zoomAnchorRef.current = null;
     }
-  }, [zoomLevel, viewLayout, phoneView, foldState]);
+  }, [zoomLevel, viewLayout, phoneView]);
   useEffect(() => {
     const container = editorMainRef.current;
     const page = pageRef.current;
     if (!container || !page || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => {
       const anchor = zoomAnchorRef.current;
-      if (!container.clientWidth || !container.clientHeight || !anchor || (!postureAnchorHeldRef.current && performance.now() > zoomAnchorUntilRef.current)) return;
+      if (!container.clientWidth || !container.clientHeight || !anchor || performance.now() > zoomAnchorUntilRef.current) return;
       try {
         restoreZoomAnchor(container, anchor);
       } catch (err) {
@@ -744,7 +657,6 @@ const ScreenplayEditor = () => {
     const release = (e) => {
       if (isMultiTouch(e)) return;
       zoomAnchorUntilRef.current = 0;
-      postureAnchorHeldRef.current = false;
     };
     container.addEventListener('keydown', release);
     container.addEventListener('wheel', release, { passive: true });
@@ -759,9 +671,9 @@ const ScreenplayEditor = () => {
   // The Outline takes over the editor area; a Table Read docked under it would
   // have no script to read.
   useEffect(() => {
-    if (!outlineOpen || companionDocked) return;
+    if (!outlineOpen) return;
     if (useTableReadStore.getState().open) useTableReadStore.getState().setOpen(false);
-  }, [outlineOpen, companionDocked]);
+  }, [outlineOpen]);
   zoomLevelRef.current = zoomLevel;
 
   const [overlays, setOverlays] = useState([]);
@@ -783,11 +695,10 @@ const ScreenplayEditor = () => {
     setTrackChangesEnabled, setTrackChangesLabel,
   } = useEditorStore();
 
-  // Auto-fit page to viewport on mobile/tablet
+  // Fit the page when the desktop window is narrow
   const autoZoomApplied = useRef(false);
   useEffect(() => {
     const handleAutoZoom = () => {
-      if (isFoldableDevice()) return; // dedicated fitting below owns foldable layouts
       // The phone view has no sheet to fit: its zoom is the size of the text,
       // and the writer's own.
       if (phoneView) {
@@ -808,84 +719,11 @@ const ScreenplayEditor = () => {
     // Delay initial call to ensure editorMainRef is measured
     const timer = setTimeout(handleAutoZoom, 100);
     window.addEventListener('resize', handleAutoZoom);
-    window.addEventListener('orientationchange', handleAutoZoom);
     return () => {
       clearTimeout(timer);
       window.removeEventListener('resize', handleAutoZoom);
-      window.removeEventListener('orientationchange', handleAutoZoom);
     };
   }, [pageLayout.pageWidth, setZoomLevel, phoneView]);
-
-  // Cover Page view fits on a width/posture change or an explicit page
-  // layout change, never because a panel or toolbar changed underneath it.
-  useEffect(() => {
-    if (!foldState.foldable || foldState.fold !== 'flat' || foldOpen || phoneView || window.innerWidth > 768) return;
-    const timer = setTimeout(() => {
-      const container = editorMainRef.current;
-      if (!container) return;
-      const zoom = Math.floor((container.clientWidth - 16) / (pageLayout.pageWidth * 96) * 100);
-      setZoomLevel(Math.max(50, Math.min(100, zoom)));
-    }, 100);
-    return () => clearTimeout(timer);
-  }, [foldState.foldable, foldState.fold, foldState.size, foldState.viewportWidth, foldOpen, phoneView, pageLayout.pageWidth, setZoomLevel]);
-
-
-  // Where the editor starts, for the laptop posture's height above the crease.
-  // Measured in the same task the posture classes change, before the reading
-  // anchor is restored: the book posture lifts the toolbar out of the flow, so
-  // a value left from book is a toolbar short, and correcting it 100ms later
-  // would move the writer's line after it had been put back.
-  useLayoutEffect(() => {
-    if (!foldState.foldable) return;
-    const container = document.querySelector('.app-container');
-    if (!container) return;
-    const measure = () => {
-      const root = container.querySelector('.editor-layout');
-      if (root) root.style.setProperty('--fold-content-top', `${root.getBoundingClientRect().top}px`);
-    };
-    let toolbar = null;
-    const geometry = new MutationObserver(measure);
-    const observeToolbar = () => {
-      const next = container.querySelector('.toolbar');
-      if (toolbar !== next) {
-        geometry.disconnect();
-        toolbar = next;
-        if (toolbar) geometry.observe(toolbar, { attributes: true, attributeFilter: ['class', 'style'] });
-      }
-      measure();
-    };
-    observeToolbar();
-    const children = new MutationObserver(observeToolbar);
-    children.observe(container, { childList: true });
-    window.addEventListener(FOLD_CHANGE_EVENT, measure);
-    return () => {
-      children.disconnect();
-      geometry.disconnect();
-      window.removeEventListener(FOLD_CHANGE_EVENT, measure);
-    };
-  }, [foldState.foldable]);
-
-  // Foldable panel/toolbar changes must never refit an ordinary user's page.
-  useEffect(() => {
-    if (!foldState.foldable) return;
-    const fit = () => {
-      const root = document.querySelector('.editor-layout');
-      if (root) root.style.setProperty('--fold-content-top', `${root.getBoundingClientRect().top}px`);
-      if (!foldOpen || phoneView || !editorMainRef.current) return;
-      const available = editorMainRef.current.clientWidth - 16;
-      const zoom = Math.floor(available / (pageLayout.pageWidth * 96) * 100);
-      setZoomLevel(Math.max(70, Math.min(100, zoom)));
-    };
-    // React has already applied the single render-time docking decision.
-    const timer = setTimeout(fit, 100);
-    window.addEventListener('resize', fit);
-    window.addEventListener('orientationchange', fit);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener('resize', fit);
-      window.removeEventListener('orientationchange', fit);
-    };
-  }, [foldState, foldOpen, foldNavigatorDocked, foldRightColumnVisible, companionDocked, companionPlacement, foldToolbarMode, navWidth, pageLayout.pageWidth, setZoomLevel, phoneView]);
 
   // Welcome dialog — show on first visit
   const [showWelcome, setShowWelcome] = useState(() => {
@@ -939,18 +777,6 @@ const ScreenplayEditor = () => {
   const setRenamingCharacter = useEditorStore((s) => s.setRenamingCharacter);
   const bookmarkEditing = useEditorStore((s) => s.bookmarkEditing);
   const setBookmarkEditing = useEditorStore((s) => s.setBookmarkEditing);
-  /**
-   * Whether the handwriting panel is up. Only whether — where it inserts is the
-   * editor's live selection, read by the panel itself, because the panel is not
-   * modal and the writer moves the insertion point by tapping the script behind
-   * it (issue #90).
-   */
-  const [scribbleOpen, setScribbleOpen] = useState(false);
-  const [scribbleActivation, setScribbleActivation] = useState(0);
-  const scribbleHome = useRef(null);
-  const padPosture = foldState.foldable && foldState.fold !== 'flat';
-  const padCanDock = useFoldWritingPadDock(padPosture, foldState.fold === 'laptop' && foldState.foldRect ? foldState.foldRect.bottom : null);
-
   // Script context menu state
   const [ctxMenuState, setCtxMenuState] = useState
 
@@ -1562,14 +1388,6 @@ const ScreenplayEditor = () => {
     },
   }, []);
 
-  useEffect(() => {
-    if (!editor) return;
-    const os = getOS();
-    if (os === 'ios' || os === 'android' || (isTouch && phoneView)) {
-      return installMobileMouseSelection(editor.view);
-    }
-  }, [editor, isTouch, phoneView]);
-
   // Tell plugins which editor is open: the first one starts their init, and the
   // context init receives keeps reading the current one. A history view is
   // read-only and shows no plugin UI, so it is not reported.
@@ -1582,7 +1400,7 @@ const ScreenplayEditor = () => {
   }, [editor, isHistoryMode]);
   useEffect(() => {
     if (!editor) return;
-    const release = () => { postureAnchorHeldRef.current = false; zoomAnchorUntilRef.current = 0; };
+    const release = () => { zoomAnchorUntilRef.current = 0; };
     editor.on('selectionUpdate', release);
     return () => { editor.off('selectionUpdate', release); };
   }, [editor]);
@@ -1668,9 +1486,7 @@ const ScreenplayEditor = () => {
   const focusMode = useEditorStore((s) => s.focusMode);
   const focusTypewriter = useEditorStore((s) => s.focusTypewriter);
   const focusDim = useEditorStore((s) => s.focusDim);
-  const setFocusMode = useEditorStore((s) => s.setFocusMode);
   const focusActive = focusMode && !isHistoryMode;
-  const scribbleDocked = !isHistoryMode && !focusActive && padPosture && padCanDock;
 
   // The dimming lives in the editor, which cannot see the store change.
   useEffect(() => {
@@ -1682,12 +1498,8 @@ const ScreenplayEditor = () => {
     if (!focusActive) return;
     void setAppFullscreen(true);
     showToast(tg('editor:toast.focusMode', { shortcut: formatShortcut(FOCUS_MODE_SHORTCUT) }), 'info');
-    const stopListening = onBrowserFullscreenExit(() => setFocusMode(false));
-    return () => {
-      stopListening();
-      void setAppFullscreen(false);
-    };
-  }, [focusActive, setFocusMode]);
+    return () => { void setAppFullscreen(false); };
+  }, [focusActive]);
 
   // Leaving the editor (back to projects, a version preview) leaves Focus Mode too.
   useEffect(() => () => useEditorStore.getState().setFocusMode(false), []);
@@ -2847,42 +2659,13 @@ const ScreenplayEditor = () => {
     return () => { unsub(); if (timer) clearTimeout(timer); };
   }, [currentProject, setCurrentProject]);
 
-  // --- Save on page unload (refresh / close) ---
-  // Two strategies depending on platform:
-  //   1. Tauri desktop / mobile — register a `onCloseRequested` handler that
-  //      preventDefault()s the close, awaits the library save, and only then
-  //      closes the window.  Plain `beforeunload` is unreliable on WebView2
-  //      (Windows): the renderer is torn down before the async IPC save
-  //      completes, so the last unsaved edits are silently lost.
-  //   2. Web — `beforeunload` is the only hook available.  We fire the save
-  //      and, if there are unsaved changes, also set returnValue so the
-  //      browser shows its standard "Leave this page?" prompt.  That gives
-  //      the in-flight save a few extra milliseconds before the tab dies.
-  //
-  // NOTE: We intentionally do NOT save on component unmount because the
-  // editor may already be destroyed at that point, and editor.getJSON()
-  // would return an empty doc, overwriting the saved file with blank content.
+  // Flush pending writes before the native window closes.
   useEffect(() => {
     if (!editor || !currentProject || !currentScriptId) return;
     const pid = currentProject.id;
     const sid = currentScriptId;
 
-    // Auto-save off: nothing is written on the way out. The desktop close
-    // button is asked about by the menu bar, leaving for another screen by the
-    // leave guard; all that is left here is the browser's own "Leave page?"
-    // for a tab with unsaved changes.
-    if (!autoSaveLibrary) {
-      if (isDesktopApp()) return;
-      const promptBeforeUnload = (event) => {
-        if (editor.isDestroyed) return;
-        const status = useEditorStore.getState().saveStatus;
-        if (status !== 'unsaved' && status !== 'error') return;
-        event.preventDefault();
-        event.returnValue = '';
-      };
-      window.addEventListener('beforeunload', promptBeforeUnload);
-      return () => window.removeEventListener('beforeunload', promptBeforeUnload);
-    }
+    if (!autoSaveLibrary) return;
 
     // The timed auto-save's data-loss guard, for the saves on the way out: an
     // empty body never goes over a script that has text saved. An editor reset
@@ -2917,60 +2700,35 @@ const ScreenplayEditor = () => {
     let unlistenCloseRequested = null;
     let cancelled = false;
 
-    if (isNativeApp()) {
-      (async () => {
-        try {
-          const win = getCurrentWindow();
-          const unlisten = await win.onCloseRequested(async (event) => {
-            if (editor.isDestroyed) return;
-            const content = buildSaveContent();
-            if (!libraryAutoSave.current &&
-                (!content || blankOverSaved(content) || JSON.stringify(content) === lastSavedJsonRef.current)) return;
-            // We have unsaved edits.  Block the close, run the save, then
-            // close programmatically.  If the save fails, ask the user
-            // before discarding their work.
-            event.preventDefault();
-            try {
-              await flushPendingSave();
-              await win.destroy();
-            } catch (err) {
-              const msg = err instanceof Error ? err.message : String(err);
-              const proceed = await confirmAction(
-                tg('editor:toast.closeConfirm', { error: msg }),
-              );
-              if (proceed) await win.destroy();
-            }
-          });
-          if (cancelled) unlisten();
-          else unlistenCloseRequested = unlisten;
-        } catch (err) {
-          console.error('Failed to register onCloseRequested handler:', err);
-        }
-      })();
-    }
-
-    // The browser has only its synchronous beforeunload prompt.
-    const handleBeforeUnload = (event) => {
-      if (editor.isDestroyed) return;
-      const content = buildSaveContent();
-      if (!content || blankOverSaved(content)) return;
-      const json = JSON.stringify(content);
-      if (json === lastSavedJsonRef.current) return;
-      lastSavedJsonRef.current = json;
-      // Fire-and-forget save.  The browser will give the request a brief
-      // grace window before terminating the tab.  If the user cancels the
-      // unload (returnValue prompt below), they'll still be in the editor
-      // and need to know the save failed — so push it to the modal store.
-      scriptApi.saveScript(pid, sid, { content }).catch((err) => {
-        console.error('Save-on-unload failed:', err);
-        reportSaveError(err, 'save-on-close');
-      });
-      // Trigger the browser's native confirm prompt so the user gets a
-      // chance to abort the close while the save is still in flight.
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    if (!isDesktopApp()) window.addEventListener('beforeunload', handleBeforeUnload);
+    (async () => {
+      try {
+        const win = getCurrentWindow();
+        const unlisten = await win.onCloseRequested(async (event) => {
+          if (editor.isDestroyed) return;
+          const content = buildSaveContent();
+          if (!libraryAutoSave.current &&
+              (!content || blankOverSaved(content) || JSON.stringify(content) === lastSavedJsonRef.current)) return;
+          // We have unsaved edits.  Block the close, run the save, then
+          // close programmatically.  If the save fails, ask the user
+          // before discarding their work.
+          event.preventDefault();
+          try {
+            await flushPendingSave();
+            await win.destroy();
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            const proceed = await confirmAction(
+              tg('editor:toast.closeConfirm', { error: msg }),
+            );
+            if (proceed) await win.destroy();
+          }
+        });
+        if (cancelled) unlisten();
+        else unlistenCloseRequested = unlisten;
+      } catch (err) {
+        console.error('Failed to register onCloseRequested handler:', err);
+      }
+    })();
 
     // ── Router path ───────────────────────────────────────────────────────
     // Neither hook above fires when the app navigates to another screen of
@@ -2981,7 +2739,6 @@ const ScreenplayEditor = () => {
     return () => {
       cancelled = true;
       if (unlistenCloseRequested) unlistenCloseRequested();
-      window.removeEventListener('beforeunload', handleBeforeUnload);
       unregisterFlush();
     };
   }, [editor, currentProject, currentScriptId, buildSaveContent, autoSaveLibrary]);
@@ -3548,19 +3305,6 @@ const ScreenplayEditor = () => {
     });
   }, [editor]);
 
-  // Open the handwriting panel when the Edit menu or the touch context menu
-  // asks for it. Asking again while it is open is a no-op rather than a reset:
-  // the panel already follows the selection, so there is nothing to re-capture.
-  React.useEffect(() => {
-    if (!editor) return;
-    const onRequest = () => {
-      setScribbleOpen(true);
-      setScribbleActivation(value => value + 1);
-    };
-    window.addEventListener(HANDWRITING_EVENT, onRequest);
-    return () => window.removeEventListener(HANDWRITING_EVENT, onRequest);
-  }, [editor]);
-
   // The "menu was refused here" marker only holds for the line it was refused
   // on: step away and Enter offers the menu again, exactly as it did before.
   React.useEffect(() => {
@@ -4049,7 +3793,7 @@ const ScreenplayEditor = () => {
   }, [editor, setDocumentTitle, setCurrentProject, setCurrentScriptId]);
 
   useEffect(() => {
-    if (!editor || !isDesktopApp() || launchDocumentOpened) return;
+    if (!editor || launchDocumentOpened) return;
     let cancelled = false;
     // The main process stores the launch path per window. Retain its one reply
     // if React remounts this effect while the editor starts.
@@ -4516,7 +4260,7 @@ const ScreenplayEditor = () => {
   // most edits, and rendering the menu bar with it made typing lag (#229).
   // Their props have to keep their identity for that to hold.
   const handleDocumentSaved = useCallback((json) => { lastSavedJsonRef.current = json; }, []);
-  const navStyle = useMemo(() => ({ width: effectiveNavWidth, minWidth: effectiveNavWidth }), [effectiveNavWidth]);
+  const navStyle = useMemo(() => ({ width: navWidth, minWidth: navWidth }), [navWidth]);
   // ── Workspace docks (Layout › Panels) ──
   // Each panel's open switch and how it draws in a dock. The Navigator's five
   // panels share navigatorOpen and draw through renderDockNavigator.
@@ -4524,7 +4268,7 @@ const ScreenplayEditor = () => {
     (w === undefined ? { width: '100%', minWidth: 0 } : { width: w, minWidth: w });
   const openFlags = {
     navigatorOpen, scriptNotesOpen, characterProfilesOpen, tagsPanelOpen, locationDatabaseOpen, sceneDetailsOpen,
-    dialogueTunerOpen, suggestions: suggestionsPanelOpen, tableRead: tableReadOpen && !statisticsOpen && (!beatBoardOpen || companionDocked),
+    dialogueTunerOpen, suggestions: suggestionsPanelOpen, tableRead: tableReadOpen && !statisticsOpen && !beatBoardOpen,
   };
   const dockPanels = {};
   if (dockLayout) {
@@ -4540,7 +4284,7 @@ const ScreenplayEditor = () => {
       // The strip collapses to its tabs on its own; it shows when an add-on has a panel.
       open: addOnPanels > 0,
       render: (w) => <PluginPanelTabs editor={editor} width={w ?? rightPanelWidth} onResizeKeyboard={setRightPanelWidth}
-        onActiveChange={setFoldPlugin} onResizePointerDown={(e) => handleResizePointerDown('right', e)} />,
+        onResizePointerDown={(e) => handleResizePointerDown('right', e)} />,
     };
     dockPanels['table-read'].render = () => (editor ? <TableReadPanel editor={editor} /> : null);
   }
@@ -4555,7 +4299,7 @@ const ScreenplayEditor = () => {
   const renderPanelWindow = (panel) => (isNavigatorPanel(panel)
     ? renderDockNavigator({ tabs: [panel], width: undefined })
     : dockPanels[panel]?.render(undefined) ?? null);
-  // Without a dock (fold layout, history, a narrow window) panels go back.
+  // Without a dock (history or a narrow window) panels go back.
   const panelWindows = <PanelWindows enabled={dockLayout} isOpen={panelWindowOpen} render={renderPanelWindow}
     renderNavigator={renderDockNavigator} />;
   const dockedPanels = {};
@@ -4587,23 +4331,10 @@ const ScreenplayEditor = () => {
     else if (companion.pane === 'outline') state.toggleOutline();
     else if (companion.pane === 'beat-board') state.toggleBeatBoard();
     else state.toggleIndexCards();
-    if (!companionDocked) requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
       if (document.activeElement === document.body && editorMainRef.current?.clientHeight && editor && !editor.isDestroyed) editor.view.focus();
     });
   };
-  const companionPanel = {
-    id: 'companion',
-    label: companion.pane === 'page-view' ? tl('story:splitScreen.pageView')
-      : companion.pane === 'outline' ? tg('menu:view.outline')
-      : companion.pane === 'beat-board' ? tg('menu:view.beatBoard') : tg('menu:view.indexCards'),
-    open: !!companion.pane && !!editor,
-    activationKey: `${companion.pane ?? ''}:${splitScreenActivation}`,
-    home: companionMain ? companionMainHome : companionSplitHome,
-    keepHomeWhenClosed: true,
-    content: companion.pane && editor ? <CompanionPane editor={editor} pane={companion.pane}
-      embedded={!companionMain} onClose={closeCompanion} /> : null,
-  };
-
   return (
     <div className={`app-container${isHistoryMode ? ' history-mode' : ''}${focusActive ? ` focus-mode${focusTypewriter ? ' focus-typewriter' : ''}${focusDim !== 'off' ? ' focus-dim' : ''}` : ''}`}>
       {panelWindows}
@@ -4682,12 +4413,10 @@ const ScreenplayEditor = () => {
           </button>
         </div>
       )}
-      {/* Attach the floating home before PanelSlot mounts, outside Focus Mode hiding. */}
-      <div className="fold-panel-home" ref={scribbleHome} />
       {!isHistoryMode && <MenuBar editor={editor} onDocumentSaved={handleDocumentSaved} />}
       {!isHistoryMode && <Toolbar editor={editor} />}
       {!isHistoryMode && <LayoutDialog />}
-      <div className={`editor-layout${foldDock ? ' fold-layout' : ''}${foldNavigationClass}${companionDocked && foldState.fold === 'flat' ? ` fold-companion-${companionPlacement}` : ''}`} style={{ '--fold-nav-width': `${FOLD_NAV_WIDTH}px` } }>
+      <div className="editor-layout">
         {dockLayout ? (
           <>
             <WorkspaceDock dock="start" layout={renderLayout} panels={dockedPanels} renderNavigator={renderDockNavigator} width={navWidth} />
@@ -4923,26 +4652,6 @@ const ScreenplayEditor = () => {
                   )}
 
                   <EditorContent editor={editor} />
-                  {/* iPadOS paints no caret in a web view while the soft
-                      keyboard is down, which is how the Pencil is used, so the
-                      app draws one. A sibling of the editor, never inside it —
-                      ProseMirror replaces its own children. */}
-                  <PencilCaret
-                    editor={editor}
-                    enabled={isTouch && !isHistoryMode}
-                    // While the handwriting panel is up the editor does not hold
-                    // focus — the writing field does — but the writer still has
-                    // to see which line the next insert lands on, and iPadOS
-                    // draws nothing for an unfocused view.
-                    showUnfocused={scribbleOpen}
-                  />
-                  {/* And no selection handles either, so the app draws those
-                      too — see SelectionHandles.tsx. Same reason it is a
-                      sibling and not a child of the editor. */}
-                  <SelectionHandles
-                    editor={editor}
-                    enabled={needsSelectionHandles() && !isHistoryMode}
-                  />
                 </div>
               </div>
               </div>
@@ -4956,9 +4665,9 @@ const ScreenplayEditor = () => {
           )}
           {/* Table Read docks over the bottom of the script it is reading. */}
           {storyTimelineOpen && editor && (
-            <StoryTimeline editor={editor} docked={foldDock} onClose={() => useEditorStore.getState().setStoryTimelineOpen(false)} />
+            <StoryTimeline editor={editor} onClose={() => useEditorStore.getState().setStoryTimelineOpen(false)} />
           )}
-          <div className="fold-panel-home" ref={tableReadHome} />
+          {!isHistoryMode && !dockLayout && openFlags.tableRead && editor && <TableReadPanel editor={editor} />}
           {dockLayout && bottomDockVisible && (
             <div className="panel-resize-handle panel-resize-handle-row" role="separator" aria-orientation="horizontal" tabIndex={0}
               aria-label={tg('menu:pluginPanels.resize')} aria-valuenow={bottomDockHeight} aria-valuemin={120}
@@ -4984,14 +4693,6 @@ const ScreenplayEditor = () => {
                 onPointerDown={(e) => handleResizePointerDown('right', e)} style={{ touchAction: 'none' }} />
             )}
             <WorkspaceDock dock="end" layout={renderLayout} panels={dockedPanels} renderNavigator={renderDockNavigator} width={rightPanelWidth} />
-            {/* The writing pad floats; it is not a dock panel. The same key as the
-                overlay branch's dock below keeps the pad mounted, with its draft,
-                when a resize crosses the 1100px line between the two. */}
-            <FoldablePanelDock key="fold-panels" active={false} panels={[companionPanel,
-          { id: 'handwriting', label: tg('editor:scribble.title'), open: scribbleOpen, dock: scribbleDocked, activationKey: scribbleActivation,
-            home: scribbleHome, keepHomeWhenClosed: true,
-            content: scribbleOpen && editor ? <ScribbleInput editor={editor} docked={scribbleDocked} viewportConstrained={padPosture && !padCanDock} onClose={() => setScribbleOpen(false)} /> : null },
-            ]} />
           </>
         ) : (
           <>
@@ -5004,29 +4705,26 @@ const ScreenplayEditor = () => {
               }}
               onPointerDown={(e) => handleResizePointerDown('right', e)} style={{ touchAction: 'none' }} />
           )}
-          <FoldablePanelDock key="fold-panels" active={!isHistoryMode && foldDock} panels={[
-            companionPanel,
-            ...(!isHistoryMode ? [
-              { id: 'notes', label: tg('menu:view.notesPanel'), open: scriptNotesOpen, content: <ScriptNotes editor={editor} style={{ width: rightPanelWidth, minWidth: rightPanelWidth }} /> },
-              { id: 'characters', label: tg('menu:view.characters'), open: characterProfilesOpen, content: <CharacterProfiles editor={editor} projectId={currentProject?.id || ''} style={{ width: rightPanelWidth, minWidth: rightPanelWidth }} /> },
-              { id: 'tags', label: tg('menu:view.tags'), open: tagsPanelOpen, content: <TagsPanel editor={editor} style={{ width: rightPanelWidth, minWidth: rightPanelWidth }} /> },
-              { id: 'locations', label: tg('menu:view.locations'), open: locationDatabaseOpen, content: <LocationDatabase editor={editor} style={{ width: rightPanelWidth, minWidth: rightPanelWidth }} /> },
-              { id: 'scene-details', label: tg('menu:view.sceneDetails'), open: sceneDetailsOpen, content: <SceneDetailsPanel editor={editor} projectId={currentProject?.id || ''} style={{ width: rightPanelWidth, minWidth: rightPanelWidth }} /> },
-              { id: 'tuner', label: tg('menu:view.dialogueTuner'), open: dialogueTunerOpen, content: <DialogueTuner editor={editor} style={{ width: rightPanelWidth, minWidth: rightPanelWidth }} /> },
-              { id: 'suggestions', label: tg('menu:view.suggestions'), open: suggestionsPanelOpen, content: <SuggestionsPanel editor={editor} style={{ width: rightPanelWidth, minWidth: rightPanelWidth }} /> },
-              { id: 'plugin', label: foldPlugin?.label ?? tg('menu:pluginPanels.tabs'), open: !!foldPlugin, activationKey: foldPlugin?.activation, keepHomeWhenClosed: true,
-                content: <PluginPanelTabs editor={editor} width={rightPanelWidth} onResizeKeyboard={setRightPanelWidth} onActiveChange={setFoldPlugin} onResizePointerDown={(e) => handleResizePointerDown('right', e)} /> },
-              { id: 'table-read', label: tg('menu:tools.tableRead'), open: tableReadOpen && !statisticsOpen && (!beatBoardOpen || companionDocked), home: tableReadHome,
-                content: tableReadOpen && editor && !statisticsOpen && (!beatBoardOpen || companionDocked) ? <TableReadPanel editor={editor} /> : null },
-            ] : []),
-            { id: 'handwriting', label: tg('editor:scribble.title'), open: scribbleOpen, dock: scribbleDocked, activationKey: scribbleActivation,
-              home: scribbleHome, keepHomeWhenClosed: true,
-              content: scribbleOpen && editor ? <ScribbleInput editor={editor} docked={scribbleDocked} viewportConstrained={padPosture && !padCanDock} onClose={() => setScribbleOpen(false)} /> : null },
-          ]} />
+            {!isHistoryMode && <>
+              {scriptNotesOpen && <ScriptNotes editor={editor} style={panelWidthStyle(rightPanelWidth)} />}
+              {characterProfilesOpen && <CharacterProfiles editor={editor} projectId={currentProject?.id || ''} style={panelWidthStyle(rightPanelWidth)} />}
+              {tagsPanelOpen && <TagsPanel editor={editor} style={panelWidthStyle(rightPanelWidth)} />}
+              {locationDatabaseOpen && <LocationDatabase editor={editor} style={panelWidthStyle(rightPanelWidth)} />}
+              {sceneDetailsOpen && <SceneDetailsPanel editor={editor} projectId={currentProject?.id || ''} style={panelWidthStyle(rightPanelWidth)} />}
+              {dialogueTunerOpen && <DialogueTuner editor={editor} style={panelWidthStyle(rightPanelWidth)} />}
+              {suggestionsPanelOpen && <SuggestionsPanel editor={editor} style={panelWidthStyle(rightPanelWidth)} />}
+              <PluginPanelTabs editor={editor} width={rightPanelWidth} onResizeKeyboard={setRightPanelWidth}
+                onResizePointerDown={(e) => handleResizePointerDown('right', e)} />
+            </>}
           </>
         )}
 
       </div>
+      {companion.pane && editor && (
+        <CompanionMount target={companionMain ? companionMainHome : companionSplitHome}>
+          <CompanionPane editor={editor} pane={companion.pane} embedded={!companionMain} onClose={closeCompanion} />
+        </CompanionMount>
+      )}
       {!isHistoryMode && <PluginBottomPanels editor={editor} />}
       {!isHistoryMode && (
         <div className="status-bar-row" style={{ display: 'flex', alignItems: 'center', width: '100%' }}>
@@ -5058,7 +4756,6 @@ const ScreenplayEditor = () => {
           onDismiss={handleSmartTypeDismiss}
         />
       )}
-      {/* Context menu on mobile: 3-finger touch only */}
       {!isHistoryMode && ctxMenuState.visible && editor && (
         <ScriptContextMenu
           editor={editor}

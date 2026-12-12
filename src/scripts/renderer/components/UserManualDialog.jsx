@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { t } from '../i18n/index.js';
 import { formatDate } from '../i18n/format.js';
 import {
-  FaBars, FaBook, FaCompress, FaDownload, FaExpand, FaExternalLinkAlt, FaSearch, FaSyncAlt, FaTimes, FaTrash,
+  FaBars, FaBook, FaCompress, FaDownload, FaExpand, FaExternalLinkAlt, FaSearch, FaTimes,
 } from 'react-icons/fa';
 import {
   MANUAL_IMG_ATTR,
@@ -18,15 +18,12 @@ import {
   prepareManual,
   dropOtherPlatformText,
   getManualStylesheet,
-  isUpdateAvailable,
-  removeManual,
   searchManual,
 
 
 } from '../services/userManual.js';
 import { useSwipeDismiss, useSwipeEdge } from '../hooks/useTouch.js';
 import { openExternal } from '../services/platform.js';
-import { onlineServicesEnabled } from '../services/onlinePolicy.js';
 
 
 /** Remembers the full-screen toggle between openings. */
@@ -106,7 +103,6 @@ const UserManualDialog = ({ onClose }) => {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(null);
   const [error, setError] = useState(null);
-  const [updateReady, setUpdateReady] = useState(false);
   // The contents list is a preference too, and one with a width-dependent
   // default: a wide window has room to keep it beside the page, a narrow one
   // does not. Once someone says otherwise, that answer stands.
@@ -190,14 +186,6 @@ const UserManualDialog = ({ onClose }) => {
     return releaseImages;
   }, [refresh, releaseImages]);
 
-  // Check for a newer manual once, quietly. Offline simply means no update.
-  useEffect(() => {
-    if (!status?.installed) return;
-    let cancelled = false;
-    void isUpdateAvailable().then((yes) => { if (!cancelled) setUpdateReady(yes); });
-    return () => { cancelled = true; };
-  }, [status?.installed]);
-
   // Load a page's HTML whenever the selection changes.
   useEffect(() => {
     if (!status?.installed) return;
@@ -274,7 +262,6 @@ const UserManualDialog = ({ onClose }) => {
       setStatus(s);
       setPages(await getCachedPages());
       setCss(await getManualStylesheet());
-      setUpdateReady(false);
       setSlug('index.html');
     } catch (err) {
       setError(err instanceof Error ? err.message : t('menu:manual.errors.download'));
@@ -283,26 +270,6 @@ const UserManualDialog = ({ onClose }) => {
       setProgress(null);
     }
   }, []);
-
-  const runRemove = useCallback(async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await removeManual();
-      releaseImages();
-      shadowRef.current?.replaceChildren();
-      setPages([]);
-      setHtml('');
-      setCss(null);
-      setHits(null);
-      setQuery('');
-      await refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('menu:manual.errors.remove'));
-    } finally {
-      setBusy(false);
-    }
-  }, [refresh, releaseImages]);
 
   // Debounce search so typing does not re-scan every page on each keystroke.
   useEffect(() => {
@@ -500,21 +467,7 @@ const UserManualDialog = ({ onClose }) => {
             <div className="manual-meta">
               {t('menu:manual.meta', { size: formatBytes(status.bytes), count: status.pageCount })}
               {status.downloadedAt ? ` · ${t('menu:manual.downloaded', { date: formatDate(new Date(status.downloadedAt)) })}` : ''}
-              {updateReady && <span className="manual-update-badge">{t('menu:manual.updateAvailable')}</span>}
             </div>
-          )}
-          {status?.installed && onlineServicesEnabled() && (
-            <>
-              <button className="dialog-btn" onClick={openOnline} disabled={busy} title={t('menu:manual.onlineTitle')}>
-                <FaExternalLinkAlt /> {t('menu:manual.online')}
-              </button>
-              <button className="dialog-btn" onClick={() => void runDownload()} disabled={busy}>
-                <FaSyncAlt /> {busy ? (progress?.label ?? t('menu:manual.updating')) : t('menu:manual.update')}
-              </button>
-              <button className="dialog-btn" onClick={() => void runRemove()} disabled={busy} title={t('menu:manual.removeTitle')}>
-                <FaTrash /> {t('common:remove')}
-              </button>
-            </>
           )}
           <button className="dialog-primary" onClick={onClose}>{t('common:close')}</button>
         </div>

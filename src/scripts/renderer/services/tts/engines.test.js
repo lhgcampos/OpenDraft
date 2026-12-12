@@ -34,19 +34,3 @@ test('system voice listing excludes remote speech voices in the desktop app', as
   const voices = await new WebSpeechEngine().listVoices();
   assert.deepEqual(voices.map(voice => voice.name), ['Alice']);
 });
-
-test('browser voice source follows the explicit selection or configured provider', () => {
-  webSpeech();
-  assert.deepEqual(availableEngineKinds(), ['system', 'ai']);
-  assert.equal(activeEngineKind(unchosen), 'ai');
-  assert.equal(selectedEngineKind(unchosen), null);
-  assert.equal(activeEngineKind(chose('system')), 'system');
-  assert.equal(activeEngineKind(chose('ai')), 'ai');
-  const earlier = { ...unchosen, aiProvider: 'openai', apiKeys: { openai: 'test' } };
-  assert.equal(selectedEngineKind(earlier), 'ai');
-});
-
-test('browser without the Speech API offers AI voices', () => {
-  assert.deepEqual(availableEngineKinds(), ['ai']);
-  assert.equal(activeEngineKind(chose('system')), 'ai');
-});

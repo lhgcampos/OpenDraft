@@ -433,3 +433,60 @@ test('leaves the menu and page usable when starting in a narrow desktop window',
   await page.getByText('File', { exact: true }).first().click();
   await expect(page.getByRole('menuitem', { name: /New Script/ })).toBeVisible();
 });
+
+for (const [navigator, spellcheck] of [[false, false], [false, true], [true, false], [true, true]]) {
+  test(`edits and undoes a 150-page screenplay (Navigator ${navigator ? 'on' : 'off'}, spellcheck ${spellcheck ? 'on' : 'off'})`, async ({ desktop }) => {
+    const { screenplay } = await import('../src/scripts/renderer/test/fixtures/longScreenplay.mjs');
+    const content = screenplay(184);
+    content.content.splice(-14);
+    Object.assign(content, {
+      _sceneHeadingSpaceBefore: null,
+      _templateId: 'screenplay',
+    });
+    const filename = path.join(desktop.directory, 'Typing fixture.odraft');
+    await fs.writeFile(filename, JSON.stringify({
+      odraft_version: 2, format: 'opendraft-script', meta: { title: 'Typing fixture' }, content,
+    }));
+
+    const { page } = await desktop.launch(filename);
+    const editor = writingSurface(page);
+    const headings = content.content.filter(node => node.type === 'sceneHeading').length;
+    await expect(editor.locator('[data-type="scene-heading"]')).toHaveCount(headings);
+    await expect(page.locator('.page-sep').nth(140)).toBeAttached();
+    const nav = page.locator('.scene-navigator');
+    if (await nav.isVisible() !== navigator) await menu(page, 'View', 'Panels', 'Navigator');
+    if (navigator) await expect(nav.locator('.scene-count')).toHaveText(String(headings));
+    else await expect(nav).toBeHidden();
+
+    if (spellcheck) {
+      await menu(page, 'Edit', 'Spelling & Grammar', 'Auto Spell Check');
+      await expect(editor.locator('.spell-error').first()).toBeAttached();
+    } else {
+      await expect(editor.locator('.spell-error')).toHaveCount(0);
+    }
+
+    const dialogue = editor.locator('[data-type="dialogue"]').nth(80);
+    const originalText = await dialogue.innerText();
+    await dialogue.click();
+    const selection = () => page.evaluate(() => {
+      const { anchorNode, anchorOffset, focusOffset } = window.getSelection();
+      return { text: anchorNode?.textContent, anchorOffset, focusOffset };
+    });
+    const before = await selection();
+    const scroll = page.locator('.editor-main');
+    const scrollTop = () => scroll.evaluate(el => el.scrollTop);
+    const top = await scrollTop();
+    await dialogue.hover();
+    await page.mouse.wheel(0, 1000);
+    await expect.poll(scrollTop).toBeGreaterThan(top + 500);
+    expect(await selection()).toEqual(before);
+    await editor.press('End');
+    await page.keyboard.insertText(' A new reply.');
+    await expect(editor).toContainText('A new reply.');
+    await editor.press(`${modifier}+z`);
+    await expect(editor).not.toContainText('A new reply.');
+    await expect(dialogue).toHaveText(originalText);
+    await editor.press(`${modifier}+Shift+z`);
+    await expect(editor).toContainText('A new reply.');
+  });
+}

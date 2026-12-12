@@ -1,24 +1,14 @@
 let reload = 0;
-/**
- * Page view vs phone view (View ▸ Layout).
- *
- * Phones start in the phone view — a whole sheet fitted to one is 8px type —
- * and everything else starts on the page. Each layout keeps its own zoom: in
- * the phone view it is the size of the text, while on the page it is the size
- * of the sheet, so carrying one number across would hand the writer either
- * unreadable text or a sheet three screens wide.
- *
- */
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import { expect } from 'expect';
 
 const VIEW_STATE_KEY = 'opendraft:viewState';
 
-/** Rehydrate the editor view for a phone or desktop screen. */
-async function freshStore(onPhone) {
+/** Rehydrate desktop editor preferences at a chosen window width. */
+async function freshStore(narrow = false) {
   reload++;
-  window.screen = { width: onPhone ? 375 : 1280, height: 900 };
-  globalThis.matchMedia = () => ({ matches: onPhone });
+  window.screen = { width: narrow ? 375 : 1280, height: 900 };
+  globalThis.matchMedia = () => ({ matches: narrow });
   const { useEditorStore } = await import('./editorStore.js' + '?test=' + reload);
   return useEditorStore;
 }
@@ -29,9 +19,9 @@ beforeEach(() => localStorage.clear());
 afterEach(() => { delete window.screen; delete globalThis.matchMedia; });
 
 describe('viewLayout', () => {
-  it('starts in the phone view on a phone', async () => {
+  it('keeps the page layout in a narrow desktop window', async () => {
     const store = await freshStore(true);
-    expect(store.getState().viewLayout).toBe('phone');
+    expect(store.getState().viewLayout).toBe('page');
   });
 
   it('starts on the page everywhere else', async () => {
@@ -39,16 +29,16 @@ describe('viewLayout', () => {
     expect(store.getState().viewLayout).toBe('page');
   });
 
-  it('remembers a phone writer who picked the page view', async () => {
-    localStorage.setItem(VIEW_STATE_KEY, JSON.stringify({ viewLayout: 'page' }));
-    const store = await freshStore(true);
-    expect(store.getState().viewLayout).toBe('page');
+  it('remembers the reflow layout from older preferences', async () => {
+    localStorage.setItem(VIEW_STATE_KEY, JSON.stringify({ viewLayout: 'phone' }));
+    const store = await freshStore();
+    expect(store.getState().viewLayout).toBe('phone');
   });
 
   it('writes the choice to the view state', async () => {
     const store = await freshStore(true);
-    store.getState().setViewLayout('page');
-    expect(saved()).toMatchObject({ viewLayout: 'page' });
+    store.getState().setViewLayout('phone');
+    expect(saved()).toMatchObject({ viewLayout: 'phone' });
   });
 
   it('remembers the speed view', async () => {
@@ -88,24 +78,18 @@ describe('viewLayout', () => {
     expect(store.getState().zoomLevel).toBe(95);
   });
 
-  it('keeps a saved speed view when the device changes', async () => {
-    localStorage.setItem(VIEW_STATE_KEY, JSON.stringify({ viewLayout: 'speed' }));
-    const store = await freshStore(true);
-    store.getState().followDevice(true);
-    expect(store.getState().viewLayout).toBe('speed');
-  });
-
   it('opens the phone view at full-size text, whatever the page view was fitted to', async () => {
-    // The page view on a phone is fitted to the screen, so its stored zoom is ~50.
     localStorage.setItem(VIEW_STATE_KEY, JSON.stringify({ zoomLevel: 50 }));
-    const store = await freshStore(true);
+    const store = await freshStore();
+    store.getState().setViewLayout('phone');
     expect(store.getState().zoomLevel).toBe(100);
   });
 
   it('keeps each layout\'s zoom apart', async () => {
     localStorage.setItem(VIEW_STATE_KEY, JSON.stringify({ zoomLevel: 80 }));
-    const store = await freshStore(true);
+    const store = await freshStore();
 
+    store.getState().setViewLayout('phone');
     store.getState().setZoomLevel(130);
     expect(saved()).toMatchObject({ phoneZoomLevel: 130, zoomLevel: 80 });
 
@@ -125,23 +109,5 @@ describe('viewLayout', () => {
     store.getState().setZoomLevel(150);
     expect(saved()).toMatchObject({ zoomLevel: 150 });
     expect(saved().phoneZoomLevel).toBeUndefined();
-  });
-
-  it('follows the device while the writer has not picked a layout', async () => {
-    const store = await freshStore(true);
-    store.getState().followDevice(false);
-    expect(store.getState().viewLayout).toBe('page');
-    store.getState().followDevice(true);
-    expect(store.getState().viewLayout).toBe('phone');
-    // Following is not a choice: nothing is saved for the next launch.
-    expect(saved().viewLayout).toBeUndefined();
-  });
-
-  it('keeps the writer\'s own choice when the device changes', async () => {
-    const store = await freshStore(true);
-    store.getState().setViewLayout('phone');
-    store.getState().setViewLayout('page');
-    store.getState().followDevice(true);
-    expect(store.getState().viewLayout).toBe('page');
   });
 });

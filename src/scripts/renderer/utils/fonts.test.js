@@ -42,9 +42,9 @@ describe('font registry', () => {
     }
   });
 
-  it('groups every registry entry — none dropped by getFontsByCategory', () => {
+  it('lists every local font and filters web fonts out of the picker', () => {
     const grouped = Object.values(getFontsByCategory()).flat();
-    expect(grouped).toHaveLength(FONT_REGISTRY.length);
+    expect(grouped.map(font => font.name).sort()).toEqual(FONT_REGISTRY.filter(font => font.source !== 'google').map(font => font.name).sort());
   });
 });
 
@@ -81,7 +81,7 @@ describe('font library breadth', () => {
   for (const row of ['Serif', 'Sans Serif', 'Monospace', 'Display & Titles', 'Handwriting', 'Typewriter']) {
   const values = Array.isArray(row) ? row : [row];
   it(formatTestName('fills the %s group', ...values), () => ((category) => {
-      expect(getFontsByCategory()[category].length).toBeGreaterThanOrEqual(5);
+      expect(FONT_REGISTRY.filter(font => font.category === category).length).toBeGreaterThanOrEqual(5);
     })(...values));
 };
 

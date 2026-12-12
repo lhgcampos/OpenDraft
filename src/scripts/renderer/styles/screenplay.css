@@ -3891,11 +3891,6 @@ div[data-type="cast-list"].is-empty::before { content: 'Cast...'; color: var(--p
   }
   /* Android under-reports the inset (see the note by .app-container), and a
      fixed box has no container padding to fall back on. */
-  html.android .dialog-box.about-dialog,
-  html.android .dialog-box.manual-dialog {
-    padding-top: max(env(safe-area-inset-top, 0px), 28px);
-    padding-bottom: max(env(safe-area-inset-bottom, 0px), 24px);
-  }
 }
 .about-body {
   text-align: center;
@@ -8354,14 +8349,6 @@ sup.footnote-marker {
    missing). Override with an inline-SVG background underline — same approach
    Google Docs / Word Online use because it renders identically on every
    WebView that supports SVG data URIs. */
-html.android .spell-error {
-  text-decoration: none;
-  background-image: url("data:image/svg+xml;charset=utf-8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 6 3'><path d='M0 1.5 Q1.5 0 3 1.5 T6 1.5' fill='none' stroke='%23e74c3c' stroke-width='1'/></svg>");
-  background-repeat: repeat-x;
-  background-position: 0 100%;
-  background-size: 6px 3px;
-  padding-bottom: 1px;
-}
 /* Highlight the word currently being checked in the spell check modal */
 .spell-active {
   background: rgba(255, 213, 79, 0.45);
@@ -8376,31 +8363,12 @@ html.android .spell-error {
   text-decoration-skip-ink: none;
   text-underline-offset: 2px;
 }
-html.android .grammar-issue.grammar-style {
-  text-decoration: none;
-  background-image: url("data:image/svg+xml;charset=utf-8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 2'><circle cx='1' cy='1.5' r='0.6' fill='%232e7dd7'/></svg>");
-  background-repeat: repeat-x;
-  background-position: 0 100%;
-  background-size: 4px 2px;
-  padding-bottom: 1px;
-}
 /* A data URI can't read a custom property; same dots in --page-grammar-style's dark value. */
-html.android[data-dark-pages="on"]:not([data-theme="light"]) .grammar-issue.grammar-style {
-  background-image: url("data:image/svg+xml;charset=utf-8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 2'><circle cx='1' cy='1.5' r='0.6' fill='%2364a8f5'/></svg>");
-}
 /* Grammar errors (a/an, repeated words): teal wavy — distinct from spelling red */
 .grammar-issue.grammar-grammar {
   text-decoration: underline wavy #1aa888;
   text-decoration-skip-ink: none;
   text-underline-offset: 2px;
-}
-html.android .grammar-issue.grammar-grammar {
-  text-decoration: none;
-  background-image: url("data:image/svg+xml;charset=utf-8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 6 3'><path d='M0 1.5 Q1.5 0 3 1.5 T6 1.5' fill='none' stroke='%231aa888' stroke-width='1'/></svg>");
-  background-repeat: repeat-x;
-  background-position: 0 100%;
-  background-size: 6px 3px;
-  padding-bottom: 1px;
 }
 /* Highlight the issue currently being reviewed in the modal */
 .grammar-active {
@@ -8548,12 +8516,6 @@ html.android .grammar-issue.grammar-grammar {
    gesture-pill area. Without this, the panel header (and its close button)
    sits in the system-bar touch region and taps are intercepted by the OS.
    Inset top/bottom by the larger of env() or a safe fallback. */
-html.android .version-history-panel {
-  top: max(env(safe-area-inset-top), 28px);
-  bottom: max(env(safe-area-inset-bottom), 24px);
-  height: auto;
-  right: env(safe-area-inset-right, 0px);
-}
 .version-history-header {
   display: flex;
   justify-content: space-between;
@@ -8733,25 +8695,12 @@ html.android .version-history-panel {
 /* While the app draws the caret itself, the system one is off. Guessing which
    of the two was on screen produced moments with both (see PencilCaret.tsx);
    turning the native one off outright leaves exactly one, always. */
-body.pencil-caret-active .page .ProseMirror { caret-color: transparent; }
 
 /* The stand-in caret (see PencilCaret.tsx). Absolute inside .ProseMirror, so it
    scrolls and scales with the text, and inert so it can never take a tap. */
-.pencil-caret {
-  position: absolute;
-  width: 2px;
-  background: currentColor;
-  color: var(--page-ink);
-  pointer-events: none;
-  z-index: 40;
-  animation: pencil-caret-blink 1.06s steps(1, end) infinite;
-}
 @keyframes pencil-caret-blink {
   0%, 49% { opacity: 1; }
   50%, 100% { opacity: 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .pencil-caret { animation: none; }
 }
 
 /* Draggable selection handles (see SelectionHandles.tsx). iPadOS draws none of
@@ -8762,14 +8711,6 @@ body.pencil-caret-active .page .ProseMirror { caret-color: transparent; }
    text. Unlike the caret they are not inert: each one is the drag target, and
    `touch-action: none` is what stops a drag along a handle from scrolling the
    page out from under the gesture instead of moving the selection. */
-.selection-handle {
-  position: absolute;
-  width: 2px;
-  margin-left: -1px;
-  background: #338fff;
-  z-index: 41;
-  touch-action: none;
-}
 
 /* Invisible to hit-testing for as long as a drag is running.
  *
@@ -8789,8 +8730,6 @@ body.pencil-caret-active .page .ProseMirror { caret-color: transparent; }
  * move and up events that drive the drag. Both handles are neutralised, not
  * just the one being dragged, because the two ends pass close to each other.
  * Mouse selection also needs the text to stay beneath the hit test. */
-.selection-handle.is-dragging,
-.page[data-mouse-selecting] .selection-handle { pointer-events: none; }
 
 /* No system highlight while SelectionHandles is drawing its own, so the script
    never shows two over the same words. The caret has the same arrangement just
@@ -8815,31 +8754,10 @@ body.selection-bands-active .page .ProseMirror::selection { background: transpar
 /* The knob. Clear of the text — above the start, below the end — so a finger
    on it is not covering the character the handle is pointing at, which is the
    character the writer is trying to see. */
-.selection-handle::before {
-  content: '';
-  position: absolute;
-  left: 50%;
-  width: 12px;
-  height: 12px;
-  margin-left: -6px;
-  border-radius: 50%;
-  background: inherit;
-}
-.selection-handle-start::before { top: -11px; }
-.selection-handle-end::before { bottom: -11px; }
 
 /* A finger-sized target around a 2px line. Invisible, and wider than the
    handle in every direction so the knob can be grabbed from slightly off it —
    the whole point of a handle is that it is caught first time. */
-.selection-handle::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  width: 44px;
-  margin-left: -22px;
-  top: -24px;
-  bottom: -24px;
-}
 
 /* History mode: visual feedback on the editor area */
 .app-container.history-mode .editor-main {
@@ -11134,203 +11052,16 @@ body.selection-bands-active .page .ProseMirror::selection { background: transpar
    where the next insert lands without closing anything (issue #90). It is
    dragged by its header, because only the writer knows which part of the page
    it must not cover. */
-.scribble-panel {
-  position: fixed;
-  /* Placed by the component, which measures it and keeps it on screen. */
-  left: 0;
-  top: 0;
-  z-index: 3600;
-  /* Wide enough to write a line of dialogue at hand size, narrow enough to
-     leave the script either side of it readable. */
-  width: min(720px, calc(100vw - 16px));
-  max-height: calc(var(--vv-height, 100dvh) - 16px);
-  /* Resizable, so a width and height set by the writer arrive as inline
-     styles and have to be allowed to win over the defaults above. */
-  min-width: 300px;
-  min-height: 240px;
-  /* See-through by however much the writer asked for. The panel sits over the
-     page it is being used to edit, and how much of that page has to stay
-     readable underneath depends on where they have put it. */
-  background: color-mix(in srgb, var(--fd-dropdown-bg)
-    calc(var(--scribble-panel-alpha, 1) * 100%), transparent);
-  backdrop-filter: blur(2px);
-  border: 1px solid var(--fd-border);
-  border-radius: 14px;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-[data-theme="light"] .scribble-panel {
-  background: color-mix(in srgb, #fff calc(var(--scribble-panel-alpha, 1) * 100%), transparent);
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.22);
-}
-.scribble-header {
-  padding: 10px 14px 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  /* The drag handle. `touch-action: none` so a Pencil or a fingertip dragging
-     the panel does not scroll the script underneath at the same time. */
-  cursor: grab;
-  touch-action: none;
-  border-bottom: 1px solid var(--fd-border);
-}
-.scribble-header:active { cursor: grabbing; }
-.scribble-header-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-}
-.scribble-header-tools { display: flex; align-items: center; gap: 8px; }
-.scribble-title { display: inline-flex; align-items: center; font-weight: 600; }
 /* The grip says "this moves" without a line of instructions. */
-.scribble-grip {
-  width: 18px; height: 10px; margin-right: 9px;
-  background-image: radial-gradient(currentColor 1.2px, transparent 1.3px);
-  background-size: 6px 5px;
-  color: var(--fd-text-muted);
-  opacity: .8;
-}
-.scribble-close {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 34px; height: 34px;
-  background: none; border: 1px solid var(--fd-border); border-radius: 8px;
-  color: var(--fd-text-muted); cursor: pointer;
-}
-.scribble-close:hover { color: var(--fd-text); background: var(--fd-menu-hover); }
-.scribble-toggle {
-  display: inline-flex; align-items: center; gap: 7px;
-  min-height: 34px; padding: 0 12px;
-  background: none; border: 1px solid var(--fd-border); border-radius: 8px;
-  color: var(--fd-text-muted); font-size: 13px; cursor: pointer;
-}
-.scribble-toggle:hover { color: var(--fd-text); }
-.scribble-toggle.is-on {
-  color: #fff; background: var(--fd-accent); border-color: var(--fd-accent);
-}
 
 /* Where the text is going: the script either side of the insertion point,
    drawn with the editor's own element classes so a Character cue sits in the
    Character column. The page is rendered at full width and scaled down, because
    element indents are absolute inches and do not survive being re-measured. */
-.scribble-preview {
-  /* Shorter than the modal sheet's: the panel sits over the script, so every
-     pixel it takes is a pixel of the page the writer cannot see. */
-  max-height: 150px;
-  overflow: auto;
-  padding: 10px;
-  background: var(--fd-bg);
-  border: 1px solid var(--fd-border);
-  border-radius: 8px;
-}
-.scribble-preview-page {
-  /* `zoom`, not `transform: scale` — a transform shrinks what is painted but
-     still reserves the full-size layout box, leaving a tall empty gap under a
-     page-width preview. Zoom scales the box as well, and WebKit has supported
-     it for as long as the iPad has existed. 0.85 keeps 12pt Courier legible
-     while fitting the sheet in portrait. */
-  zoom: 0.85;
-  width: 8.26in;
-  color: var(--fd-text);
-  line-height: 1.3;
-}
-.scribble-preview-page .screenplay-element { margin-top: 6pt; }
-.scribble-preview-page .screenplay-element:first-child { margin-top: 0; }
 /* The line being written into, so the eye finds it without hunting. */
-.scribble-preview-page .is-target {
-  background: color-mix(in srgb, var(--fd-accent) 14%, transparent);
-  border-radius: 3px;
-}
-.scribble-preview-empty {
-  font-size: 13px; color: var(--fd-text-muted); font-style: italic;
-}
-.scribble-element {
-  margin-left: 10px;
-  padding: 2px 8px; border-radius: 999px;
-  background: var(--fd-accent); color: #fff;
-  font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
-  vertical-align: middle;
-}
 /* The caret marker stands in for the insertion point between the two sides. */
-.scribble-ctx-caret {
-  display: inline-block; width: 3px; height: 1.05em;
-  margin: 0 1px; vertical-align: text-bottom;
-  background: var(--fd-accent);
-}
-.scribble-ctx-replace {
-  background: var(--fd-accent); color: #fff;
-  border-radius: 3px; padding: 0 3px;
-  text-decoration: line-through;
-}
-.scribble-area {
-  margin: 10px 14px 0;
-  /* Still tall enough to write two or three lines at a natural hand size —
-     which is what the Pencil needs and what the page could not give it — while
-     leaving most of the script visible behind the panel. */
-  min-height: max(190px, 26vh);
-  flex: 1 1 auto;
-  resize: none;
-  padding: 14px 16px;
-  font-size: 22px;
-  line-height: 1.7;
-  font-family: inherit;
-  color: var(--fd-text);
-  background: var(--fd-bg);
-  border: 1px solid var(--fd-border);
-  border-radius: 10px;
-}
 /* The field and its drawn caret share a positioned box. When the app draws the
    caret the native one is off, so there is only ever one. */
-.scribble-area-wrap { position: relative; display: flex; flex: 1 1 auto; min-height: 0; }
-.scribble-area-wrap .scribble-caret { color: var(--scribble-ink, var(--fd-text)); z-index: 2; }
-.scribble-area { caret-color: var(--scribble-ink, var(--fd-accent, #3b82f6)); }
-.scribble-area-wrap:has(.scribble-caret) .scribble-area { caret-color: transparent; }
-.scribble-area:focus {
-  outline: 2px solid var(--fd-accent, #3b82f6);
-  outline-offset: -1px;
-}
-.scribble-tools {
-  display: flex; flex-wrap: wrap; gap: 8px;
-  padding: 10px 14px 0;
-}
-.scribble-tool {
-  display: inline-flex; align-items: center; gap: 6px;
-  min-height: 40px; padding: 0 14px;
-  background: var(--fd-toolbar-bg); color: var(--fd-text);
-  border: 1px solid var(--fd-border); border-radius: 8px;
-  font-size: 13px; cursor: pointer;
-}
-.scribble-tool:hover:not(:disabled) { background: var(--fd-menu-hover); }
-.scribble-tool:disabled { opacity: .4; cursor: default; }
-.scribble-tool-key { font-weight: 600; }
-.scribble-tools-gap { flex: 1 1 auto; }
-.scribble-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  padding: 10px 14px 12px;
-}
-.scribble-btn {
-  /* A 44pt target: this is reached with a Pencil tip or a fingertip. */
-  min-height: 44px;
-  min-width: 96px;
-  padding: 0 18px;
-  border-radius: 8px;
-  border: 1px solid var(--fd-border);
-  background: var(--fd-bg);
-  color: var(--fd-text);
-  font-size: 15px;
-  cursor: pointer;
-}
-.scribble-btn-primary {
-  background: var(--fd-accent, #3b82f6);
-  border-color: var(--fd-accent, #3b82f6);
-  color: #fff;
-  font-weight: 600;
-}
-.scribble-btn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
 
 /* ============ SCRIPT CONTEXT MENU ============ */
 /* Floating context-menu trigger button (touch devices) */
@@ -11652,36 +11383,10 @@ body.selection-bands-active .page .ProseMirror::selection { background: transpar
      WebView extends behind the system bars. Use max() with explicit fallbacks
      (28dp top status bar, 24dp bottom gesture-pill area) so content stays
      clear of the bars even when env() under-reports. */
-  html.android .app-container {
-    padding-top: max(env(safe-area-inset-top), 28px);
-    padding-bottom: max(env(safe-area-inset-bottom), 24px);
-  }
-  html.android .project-screen {
-    padding-top: max(env(safe-area-inset-top), 28px);
-    padding-bottom: max(env(safe-area-inset-bottom), 24px);
-  }
   /* The slide-over panels are `position: fixed`, so they sit outside the
      app container's padding and their headers land under the status bar —
      which puts the close and settings buttons out of reach. Give them the
      same clearance. */
-  html.android .script-notes-panel,
-  html.android .char-profiles-panel,
-  html.android .tags-panel {
-    padding-top: max(env(safe-area-inset-top), 28px);
-  }
-  @media (max-width: 900px) {
-    html.android .scene-details-panel {
-      padding-top: max(env(safe-area-inset-top), 28px);
-      padding-right: env(safe-area-inset-right, 0px);
-    }
-  }
-
-  @media (max-width: 900px) {
-    html.android .location-database {
-      padding-top: max(env(safe-area-inset-top), 28px);
-      padding-right: env(safe-area-inset-right, 0px);
-    }
-  }
 
   /* The scene navigator is the same story on the other side, and was missed:
      as an overlay drawer its tab row landed in the status bar, which put the
@@ -11689,56 +11394,26 @@ body.selection-bands-active .page .ProseMirror::selection { background: transpar
      them. Scoped to the breakpoint where it is an overlay — docked, it sits
      below the menu bar inside the container's padding and wants none of this.
      iOS has the matching rule further down. */
-  @media (max-width: 1100px) {
-    html.android .scene-navigator {
-      padding-top: max(env(safe-area-inset-top), 28px);
-    }
-  }
 
   /* iOS/iPadOS: the insets above only started reporting real values once
      viewport-fit=cover was added to the viewport tag, so the home indicator
      needs clearing too — the generic rule sets top/left/right only. */
-  html.ios .app-container {
-    padding-bottom: env(safe-area-inset-bottom);
-  }
   /* iPhone: the app ends where the keyboard begins (main.tsx keeps --vv-height
      and pins the document), instead of iOS scrolling the menu bar away. */
-  html.ios.phone .app-container {
-    height: var(--vv-height, 100dvh);
-  }
-  html.ios.phone.keyboard-open .app-container {
-    padding-bottom: 0;
-  }
   /* Android: the same, for the keyboard that covers the WebView without
      resizing it (main.tsx sets --vv-height from the activity's inset report
      and undoes the page pan that carried the menu bar off the screen). The
      keyboard covers the gesture bar too, so its padding is not owed. */
-  html.android.keyboard-open .app-container {
-    height: var(--vv-height, 100dvh);
-    padding-bottom: 0;
-  }
 
   /* iPadOS windowed mode: reserve the top-leading corner for the system's
      window-management control, which draws over the app and is not covered by
      any inset.  --ios-window-gutter is the width of that control plus a
      comfortable tap margin; it collapses to 0 in full-screen because the
      class is only present while windowed. */
-  html.ios {
-    --ios-window-gutter: 0px;
-  }
-  html.ios.ios-windowed {
-    --ios-window-gutter: 76px;
-  }
   /* :not(.menu-bar--floating) — the floating menu is a popup that follows the
      draggable FAB around the window. It is not the bar in the corner, and
      given the gutter it grew a 76px empty margin wherever it opened. The FAB
      itself is kept clear of the control in MenuBar.tsx instead. */
-  html.ios .menu-bar:not(.menu-bar--floating) {
-    padding-left: calc(6px + var(--ios-window-gutter));
-  }
-  html.ios .menu-bar.chrome-comfortable:not(.menu-bar--floating) {
-    padding-left: calc(10px + var(--ios-window-gutter));
-  }
 }
 
 /* Large screens (≤1400px): narrow side panels */
@@ -12257,7 +11932,6 @@ body.selection-bands-active .page .ProseMirror::selection { background: transpar
   /* Android under-reports the top inset (see the note by .app-container), so a
      top-anchored sheet's title, "Recover unsaved changes?" among them, sat
      under the status bar. Same clearance as the panels get. */
-  html.android .dialog-overlay { padding-top: max(env(safe-area-inset-top, 0px), 28px); }
   /* Edge to edge between the side insets (the iPhone Duo cover screen has a
      status column down its right edge), not across them. */
   .dialog-box {
@@ -14496,61 +14170,22 @@ del.suggestion-delete {
    generic inset rules, and full-screen on a notched device they ran their top
    row under the status bar. */
 @supports (padding: env(safe-area-inset-top)) {
-  html.ios .settings-header > .settings-back-btn,
-  html.ios .treatment-header > .treatment-back-btn,
-  html.ios .index-cards-fullscreen .index-cards-header > :first-child,
-  html.ios .char-profiles-fullscreen .char-profiles-header > :first-child,
-  html.ios .script-diff-overlay .script-diff-header > :first-child {
-    margin-left: calc(env(safe-area-inset-left, 0px) + var(--ios-window-gutter, 0px));
-  }
 
   /* Routes: applied to the topmost child so the page's own padding survives,
      which matches how .app-container clears the status bar in the editor. */
-  html.ios .settings-page > .settings-header,
-  html.ios .treatment-editor-root > .treatment-header {
-    margin-top: env(safe-area-inset-top, 0px);
-  }
 
   /* The project screens' menu bar is their top row, so the screen clears the
      status bar and the bar keeps the window controls' corner, as in the editor.
      The pages below only need the side inset of a notch in landscape. */
-  html.ios .project-screen {
-    padding-top: env(safe-area-inset-top, 0px);
-  }
-  html.ios .project-screen > .menu-bar {
-    margin-left: env(safe-area-inset-left, 0px);
-    margin-right: env(safe-area-inset-right, 0px);
-  }
-  html.ios .project-source-bar > .project-source-tab:first-child,
-  html.ios .project-list-header:first-child > .screen-back-btn,
-  html.ios .project-view-header > .project-back-btn {
-    margin-left: env(safe-area-inset-left, 0px);
-  }
 
   /* Overlays: these have no padding of their own, so the inset can go on the
      container and let the whole panel start below the status bar. */
-  html.ios .index-cards-fullscreen,
-  html.ios .char-profiles-panel.char-profiles-fullscreen,
-  html.ios .script-diff-overlay {
-    padding-top: env(safe-area-inset-top, 0px);
-  }
   /* The index-card header is sticky inside that scroller, and sticky offsets
      are measured from the scrollport edge — without this it slides back under
      the status bar the moment the cards are scrolled. */
-  html.ios .index-cards-fullscreen .index-cards-header {
-    top: env(safe-area-inset-top, 0px);
-  }
 
   /* The navigator only reaches the corner as an overlay drawer; docked, it
      sits below the menu bar and wants neither inset. */
-  @media (max-width: 1100px) {
-    html.ios .scene-navigator {
-      padding-top: env(safe-area-inset-top, 0px);
-    }
-    html.ios .scene-navigator .navigator-tabs > :first-child {
-      margin-left: calc(env(safe-area-inset-left, 0px) + var(--ios-window-gutter, 0px));
-    }
-  }
 
   /* Same story on the other side of the screen (issue #96): below 900px the
      right-hand slide-overs turn into `position: fixed` drawers anchored at
@@ -14563,16 +14198,6 @@ del.suggestion-delete {
 
      padding-right goes with it: these are pinned to the trailing edge, so in
      landscape the close button is the control the notch covers. */
-  @media (max-width: 900px) {
-    html.ios .script-notes-panel,
-    html.ios .char-profiles-panel,
-    html.ios .tags-panel,
-    html.ios .location-database,
-    html.ios .scene-details-panel {
-      padding-top: env(safe-area-inset-top, 0px);
-      padding-right: env(safe-area-inset-right, 0px);
-    }
-  }
 }
 
 /* ── Font picker ──────────────────────────────────────────────────────────
@@ -14732,42 +14357,12 @@ del.suggestion-delete {
    writer is about to add to can be read straight through where they write it.
    Its own control rather than the panel's: the chrome and the field want very
    different amounts of it. */
-.scribble-area {
-  background: color-mix(in srgb, var(--fd-input-bg, rgba(255, 255, 255, 0.06))
-    calc(var(--scribble-area-alpha, 1) * 100%), transparent);
-  color: var(--scribble-ink, var(--fd-text));
-}
 
 /* Grab the corner to resize. Sized for a fingertip rather than a pointer, and
    `touch-action: none` so the drag does not scroll the script underneath. */
-.scribble-resize {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 26px;
-  height: 26px;
-  cursor: nwse-resize;
-  touch-action: none;
-  z-index: 2;
-}
-.scribble-resize::after {
-  content: '';
-  position: absolute;
-  right: 5px;
-  bottom: 5px;
-  width: 11px;
-  height: 11px;
-  border-right: 2px solid var(--fd-text-dim, #8a8a8a);
-  border-bottom: 2px solid var(--fd-text-dim, #8a8a8a);
-  border-bottom-right-radius: 3px;
-  opacity: 0.7;
-}
 
 /* Narrow: the buttons keep their icons and drop their words. Their accessible
    names stay on the button, so nothing is lost to a screen reader. */
-.scribble-panel.is-compact .scribble-tool-label { display: none; }
-.scribble-panel.is-compact .scribble-tool { padding-left: 10px; padding-right: 10px; }
-.scribble-panel.is-compact .scribble-header { padding: 8px 10px 6px; }
 
 /* Short screens: a phone held sideways is 360–412px tall, a foldable's cover
    screen too. The panel is capped at the screen and clips, but the field kept
@@ -14776,42 +14371,6 @@ del.suggestion-delete {
    way first, the field takes the room left (never under two lines), and the
    panel scrolls when even that does not fit, so Insert is always reachable.
    The docked pad has its own rules. */
-@media (max-height: 520px) {
-  .scribble-panel:not(.is-docked) { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-  .scribble-panel:not(.is-docked) > * { flex-shrink: 0; }
-  .scribble-panel:not(.is-docked) .scribble-preview { max-height: min(150px, 18vh); }
-  .scribble-panel:not(.is-docked) .scribble-area-wrap { flex: 1 0 auto; }
-  .scribble-panel:not(.is-docked) .scribble-area {
-    min-height: clamp(96px, calc(var(--vv-height, 100dvh) - 300px), 190px);
-  }
-}
-
-.scribble-settings {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 18px;
-  padding: 8px 2px 2px;
-  border-top: 1px solid var(--fd-border);
-  /* Its own controls, not the header's drag surface. */
-  cursor: default;
-  touch-action: auto;
-}
-.scribble-setting { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fd-text-dim, #9aa0a6); }
-.scribble-setting input[type="range"] { width: 108px; accent-color: var(--fd-accent, #3b82f6); }
-.scribble-ink-row { display: flex; gap: 6px; }
-.scribble-ink {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  border: 2px solid transparent;
-  box-shadow: 0 0 0 1px var(--fd-border);
-  padding: 0;
-  cursor: pointer;
-}
-.scribble-ink.is-default { background: linear-gradient(135deg, #d4d4d4 50%, #6b6b6b 50%); }
-.scribble-ink.is-on { border-color: var(--fd-accent, #3b82f6); }
-.scribble-close.is-on { color: var(--fd-accent, #3b82f6); }
 
 /* ============ PHONE VIEW (View → Layout → Phone) ============
    The same script and the same page breaks, reflowed to the width of a phone
@@ -14910,24 +14469,15 @@ del.suggestion-delete {
    tablet beside a mouse-sized compact one; on a phone its 28px buttons are
    well under the ~44px a finger needs. Search and Go To fold into the "⋯"
    menu on their own when the bigger buttons leave no room for them. */
-html.phone .toolbar.toolbar-comfortable { height: 52px; }
-html.phone .toolbar.toolbar-comfortable .toolbar-btn { width: 40px; height: 44px; font-size: 18px; }
-html.phone .toolbar.toolbar-comfortable .element-selector { height: 42px; font-size: 15px; }
 /* The element picker is what a phone writer reaches for most. Left free to
    shrink, it gave way to the icons beside it down to "Di…"; held at a width
    that reads "Parenthetical", the toolbar's overflow measurement sends Search
    and Go To to the "⋯" menu instead. */
-html.phone .toolbar .element-selector { min-width: 128px; }
 /* The page count has to stay on screen. A flex item's minimum width is its
    content's, so a long title, its file name and "Unsaved changes" widened the
    status bar past a 411px phone and pushed "Page 16 of 107" off the edge; the
    (≤480px) rule hiding the project name also lost to the `display: block
    !important` on every status item that follows it. */
-html.phone .status-bar { min-width: 0; overflow: hidden; }
-html.phone .status-left .status-project,
-html.phone .status-left .status-sep { display: none !important; }
-html.phone .menu-bar.chrome-comfortable { height: 46px; }
-html.phone .menu-bar.chrome-comfortable .menu-item { min-height: 46px; }
 
 /* ============ MACROS (Settings → Macros) ============ */
 .macro-list { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -15357,10 +14907,6 @@ html.phone .menu-bar.chrome-comfortable .menu-item { min-height: 46px; }
   .pdf-review-scene { width: 2em; }
   .pdf-review-type { width: 6.5em; }
 }
-html.phone .pdf-review-row { font-size: 14px; gap: 10px; }
-html.phone .pdf-review-checkbox { width: 24px; height: 24px; }
-html.phone .pdf-review-toolbar .dialog-btn, html.phone .pdf-review-apply .dialog-btn,
-html.phone .pdf-review-filter .od-select, html.phone .pdf-review-settype .od-select { height: 40px; font-size: 15px; }
 /* ============ INLINE ELEMENT NUMBERS ============
    An element a format numbers inline — a comic script's PAGE ONE and PANEL 3
    (stores/templates/comicTemplate.ts) — shows its number as the start of the
@@ -15903,173 +15449,6 @@ button.beat-scene-chip:hover { border-color: var(--fd-accent); color: var(--fd-a
 .language-tile-name { font-size: 1rem; }
 .language-tile-sub { font-size: 0.75rem; opacity: 0.65; font-weight: 400; }
 
-/* Foldable slots keep their React subtrees mounted while moving between
-   phone overlays, the open right column, and the two half-open slots. */
-.fold-panel-home, .fold-panel-host { display: contents; }
-.fold-panel-host[hidden], .fold-panel-dock[hidden] { display: none; }
-.fold-panel-dock {
-  display: flex;
-  flex-direction: column;
-  flex: 0 0 300px;
-  width: 300px;
-  min-width: 0;
-  min-height: 0;
-  border-left: 1px solid var(--fd-border);
-  background: var(--fd-navigator-bg);
-  color: var(--fd-text);
-}
-.fold-panel-tabs { display: flex; flex: 0 0 auto; overflow-x: auto; }
-.fold-panel-tabs button {
-  flex: 0 0 auto;
-  min-height: 44px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: inherit;
-  padding: 0 12px;
-  font: inherit;
-  cursor: pointer;
-}
-.fold-panel-tabs button[aria-selected="true"] { border-bottom-color: var(--fd-accent); }
-.fold-panel-content { display: flex; flex: 1; min-height: 0; min-width: 0; }
-.fold-panel-content :is(.script-notes-panel, .char-profiles-panel, .tags-panel, .location-database, .scene-details-panel, .dialogue-tuner-panel, .suggestions-panel, .table-read-panel) {
-  position: relative;
-  inset: auto;
-  width: 100% !important;
-  min-width: 0 !important;
-  max-width: 100%;
-  flex: 1;
-  height: 100%;
-  max-height: none;
-  transform: none;
-  transition: none;
-  box-shadow: none;
-  z-index: auto;
-}
-.fold-panel-content :is(.script-notes-panel, .char-profiles-panel, .tags-panel, .location-database, .scene-details-panel, .dialogue-tuner-panel, .suggestions-panel)::before { display: none; }
-.fold-layout .panel-resize-handle { display: none; }
-.fold-layout.fold-nav-docked .scene-navigator {
-  position: relative;
-  inset: auto;
-  width: var(--fold-nav-width, 240px) !important;
-  min-width: var(--fold-nav-width, 240px);
-  max-width: none;
-  transform: none;
-  transition: none;
-  box-shadow: none;
-  z-index: auto;
-}
-.fold-layout.fold-nav-docked .scene-navigator::before { display: none; }
-.fold-layout.fold-nav-overlay .scene-navigator {
-  position: fixed;
-  left: 0; top: 0; bottom: 0;
-  z-index: 3400;
-  width: 300px !important;
-  max-width: 90vw;
-  transform: translateX(0);
-}
-html.foldable.wide .toolbar { flex-wrap: nowrap; height: 30px; min-height: 30px; }
-html.foldable.wide .toolbar.toolbar-comfortable { height: 36px; min-height: 36px; }
-@media (pointer: coarse) {
-  html.foldable.wide :is(.toolbar-btn, .menu-item) { position: relative; }
-  html.foldable.wide :is(.toolbar-btn, .menu-item)::after { content: ''; position: absolute; inset: -5px 0; min-height: 40px; }
-}
-html.foldable .fold-layout .editor-main { scroll-padding-bottom: 48px; }
-html.fold-book .fold-layout .editor-center { flex: 0 0 var(--fold-left); width: var(--fold-left); min-width: 0; }
-html.fold-book .fold-panel-dock { flex: 1; width: auto; margin-left: var(--fold-width); }
-html.fold-book .fold-layout .scene-navigator { position: fixed; z-index: 3400; }
-html.fold-book .fold-panel-dock .table-read-line-current { font-size: 1.4em; }
-html.fold-laptop .fold-layout { position: static; }
-html.fold-laptop .fold-layout .editor-center { max-height: max(80px, calc(var(--fold-top) - var(--fold-content-top, 100px))); }
-html.fold-laptop .fold-panel-dock {
-  position: fixed;
-  top: calc(var(--fold-top) + var(--fold-height));
-  left: 0; right: 0; bottom: env(safe-area-inset-bottom, 0px);
-  width: auto;
-  z-index: 100;
-}
-@media (prefers-reduced-motion: reduce) {
-  html.foldable .fold-layout * { transition: none !important; }
-}
-
-html.fold-book :is(.menu-bar, .toolbar) { width: var(--fold-left); max-width: var(--fold-left); box-sizing: border-box; }
-/* Even with its labels dropped (MenuBar's menu-bar--icons) a long translation
-   or a signed-in name can outgrow the left half; scroll rather than run under
-   the controls on the other side of the hinge. */
-html.fold-book .menu-bar { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
-html.fold-book .menu-bar::-webkit-scrollbar { display: none; }
-/* The status bar belongs to the script's half too. Across the whole width,
-   its centre sat on the hinge ("Act…") and the word and page counts went
-   under the docked panel. The element is already in the toolbar's pulldown on
-   the right half, so the centre goes; the title gives way before the counts,
-   as on a phone, so the page number stays on screen. */
-html.fold-book .status-bar-row { width: var(--fold-left) !important; max-width: var(--fold-left); box-sizing: border-box; }
-html.fold-book .status-bar { min-width: 0; overflow: hidden; }
-html.fold-book .status-center { display: none; }
-html.fold-book .status-left { min-width: 0; overflow: hidden; }
-html.fold-book .status-left .status-item { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-html.fold-book .status-left .status-project,
-html.fold-book .status-left .status-sep { display: none; }
-html.fold-book .status-right { flex: 0 0 auto; gap: 10px; white-space: nowrap; }
-
-/* ── iPhone Duo open screen: the top touch band ──────────────────────────
-   The open screen reports no top safe-area inset (its status sits in a column
-   on the trailing edge) but iOS still keeps the top 24 pt for itself: taps on
-   a menu bar drawn there never reached the page, while the same bar 24 px
-   lower worked. Only the iOS app on a confirmed foldable, on its wide screens;
-   where a real top inset is larger (the laptop posture puts the status bar on
-   top) that inset wins. The cover screen has no such band. */
-/* The floating menu bar opened from ☰ is sized to the viewport; on a folded
-   foldable that button lives in the side status column, so the bar starts
-   beside the column and has to stop at the other edge's inset too. */
-html.foldable .menu-bar--floating {
-  max-width: calc(100vw - 28px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - var(--addon-inset-left, 0px) - var(--addon-inset-right, 0px));
-}
-html.foldable { --fold-chrome-top: env(safe-area-inset-top, 0px); }
-html.ios.foldable.wide { --fold-chrome-top: max(env(safe-area-inset-top, 0px), 24px); }
-@supports (padding: env(safe-area-inset-top)) {
-  html.ios.foldable.wide .app-container { padding-top: var(--fold-chrome-top); }
-  html.ios.foldable.wide :is(.dialog-box.about-dialog, .dialog-box.manual-dialog) { padding-top: var(--fold-chrome-top); }
-  html.ios.foldable.wide .fold-layout.fold-nav-overlay .scene-navigator { padding-top: var(--fold-chrome-top); }
-}
-
-/* ── Book posture: the right half is the controls side (#231) ────────────
-   The menu bar stays over the script on the left. The toolbar moves to the
-   top of the right half in two finger-sized rows, and its pulldowns open in
-   the second row (Select's choice line). Below it is the keyboard while
-   typing, or the open companion panel. Selectors carry .foldable and the
-   toolbar's own classes so they outrank the open screen's one-row rules
-   (html.foldable.wide .toolbar, .toolbar-comfortable). */
-html.foldable.fold-book .toolbar,
-html.foldable.fold-book .toolbar.toolbar-comfortable {
-  position: fixed;
-  top: var(--fold-chrome-top);
-  left: calc(var(--fold-left) + var(--fold-width));
-  right: env(safe-area-inset-right, 0px);
-  width: auto; max-width: none;
-  height: var(--fold-book-toolbar-height, 106px); min-height: var(--fold-book-toolbar-height, 106px);
-  flex-wrap: wrap; align-content: flex-start; align-items: center;
-  row-gap: 4px; column-gap: 4px;
-  padding: 8px 8px 6px;
-  border-left: 1px solid var(--fd-border);
-}
-html.foldable.fold-book .toolbar .toolbar-group { height: 44px; align-items: center; }
-html.foldable.fold-book .toolbar .toolbar-btn { min-width: 40px; height: 44px; }
-html.foldable.fold-book .toolbar .od-select { height: 44px; }
-/* Rows of finger-sized controls read as groups by their spacing; the thin
-   dividers only cost width the second row needs. */
-html.foldable.fold-book .toolbar .toolbar-separator { display: none; }
-html.foldable.fold-book .fold-panel-dock {
-  position: fixed;
-  top: calc(var(--fold-chrome-top) + var(--fold-book-toolbar-height, 106px));
-  left: calc(var(--fold-left) + var(--fold-width));
-  right: env(safe-area-inset-right, 0px);
-  bottom: env(safe-area-inset-bottom, 0px);
-  margin-left: 0;
-  width: auto;
-  z-index: 100;
-}
-
 /* A pulldown's choices as one horizontal line over the toolbar's second row,
    in place of a list dropping over the script (see Select.tsx). */
 .od-select-popup.od-select-popup--line {
@@ -16091,54 +15470,16 @@ html.foldable.fold-book .fold-panel-dock {
   border-color: var(--fd-accent);
   background: color-mix(in srgb, var(--fd-accent) 22%, transparent);
 }
-.fold-layout.fold-nav-overlay .scene-navigator::before {
-  content: ''; position: absolute; top: 0; left: 100%;
-  width: 100vw; height: 100vh; background: rgba(0,0,0,.45);
-}
 
 .story-timeline-dock { flex: 0 0 auto; width: 100%; min-height: 0; }
 .story-timeline-dock > .story-timeline { width: 100%; max-width: none; max-height: 32vh; margin: 0; border-radius: 0; }
-html.fold-book .fold-panel-content .plugin-panel-tabs__content,
-html.fold-laptop .fold-panel-content .plugin-panel-tabs__content,
-html.foldable.wide .fold-panel-content .plugin-panel-tabs__content { flex: 1; width: 100% !important; min-width: 0 !important; }
-
-.fold-panel-content > .fold-panel-host:not([hidden]) { display: flex; flex: 1; min-width: 0; min-height: 0; }
-.fold-panel-content > .fold-panel-host:focus-visible,
-.fold-panel-tabs button:focus-visible { outline: 2px solid var(--fd-accent); outline-offset: -2px; }
 
 /* The writing pad shares the companion tabs in book/tabletop posture. Its
    floating preferences belong to other postures and must not size this slot.
    Scroll the pad on short panes so the preview, tools and Insert stay reachable. */
-.fold-panel-content .scribble-panel.is-docked {
-  position: relative;
-  inset: auto;
-  z-index: auto;
-  flex: 1;
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  min-height: 0;
-  max-height: none;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  overflow-y: auto;
-}
-.scribble-panel:is(.is-docked, .is-viewport-constrained) > * { flex-shrink: 0; }
-.scribble-panel.is-docked .scribble-header { cursor: auto; touch-action: auto; }
-.scribble-panel:is(.is-docked, .is-viewport-constrained) .scribble-header-row { flex-wrap: wrap; }
-.scribble-panel:is(.is-docked, .is-viewport-constrained) .scribble-area-wrap { flex: 1 0 140px; }
-.scribble-panel:is(.is-docked, .is-viewport-constrained) .scribble-area { min-height: 120px; min-width: 0; }
-.scribble-panel:is(.is-docked, .is-viewport-constrained) .scribble-actions {
-  position: sticky;
-  bottom: 0;
-  background: var(--fd-dropdown-bg);
-  z-index: 3;
-}
 
 /* A reduced visual viewport or a very short tabletop slot uses the floating
    pad, with scrollable controls rather than writing beneath the keyboard. */
-.scribble-panel.is-viewport-constrained { min-height: 0; min-width: 0; overflow-y: auto; }
 
 /* Keyboard and OS accessibility preferences apply to application chrome. */
 .a11y-only {
@@ -16397,45 +15738,22 @@ input.sp-costume-when { border: 0; border-inline-start: 1px solid var(--fd-borde
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
            env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
 }
-html.android .sp-wide-overlay {
-  padding-top: max(env(safe-area-inset-top, 0px), 28px);
-  padding-bottom: max(env(safe-area-inset-bottom, 0px), 24px);
-}
 /* The whole picture in the wide view, as the old full-screen view showed it:
    at the full width of the record, cover cropped a portrait to a strip across
    the middle and cut the face off. */
 .sp-wide-overlay .char-profile-image-main { max-height: 400px; object-fit: contain; }
 
-/* One stable companion view moves between these homes and the fold dock. */
+/* One stable companion view moves between the desktop planning layouts. */
+.companion-pane-host { display: contents; }
 .companion-main-home, .split-pane-home { display: flex; min-width: 0; min-height: 0; }
 .companion-main-home { flex: 1; }
 .split-pane-home { order: 2; }
 .editor-main[hidden], .companion-main-home[hidden], .split-pane-home[hidden] { display: none !important; }
-.fold-panel-content .split-pane { width: 100%; min-width: 0; min-height: 0; }
 .split-pane.is-companion .index-cards-fullscreen { position: relative; inset: auto; width: 100%; height: 100%; z-index: auto; }
 /* A reported inactive crease still divides an open-flat screen. */
-.fold-companion-side .editor-center { flex: 0 0 var(--fold-left); width: var(--fold-left); min-width: 0; }
-.fold-companion-side .fold-panel-dock { flex: 1; width: auto; margin-left: var(--fold-width); }
-.fold-companion-bottom .editor-center { max-height: max(80px, calc(var(--fold-top) - var(--fold-content-top, 100px))); }
-.fold-companion-bottom .fold-panel-dock { position: fixed; top: calc(var(--fold-top) + var(--fold-height)); left: 0; right: 0; bottom: env(safe-area-inset-bottom, 0px); width: auto; }
 
 /* WP10: the writer's toolbar follows the horizontal crease, using measured
    visible space to stay above an overlaid keyboard when the lower half is full. */
-html.foldable.fold-laptop .toolbar.toolbar--laptop {
-  position: fixed; z-index: 150;
-  box-sizing: border-box; max-width: 100vw;
-  height: 106px; min-height: 106px;
-  flex-wrap: wrap; align-content: flex-start; align-items: center;
-  gap: 4px; padding: 8px max(10px, env(safe-area-inset-right, 0px)) 6px max(10px, env(safe-area-inset-left, 0px));
-  box-shadow: inset 0 1px var(--fd-border), inset 0 -1px var(--fd-border);
-}
-html.foldable.fold-laptop .toolbar--laptop .toolbar-group { height: 44px; align-items: center; }
-html.foldable.fold-laptop .toolbar--laptop :is(.toolbar-btn, .od-select, .font-picker-trigger) { height: 44px; min-height: 44px; }
-html.foldable.fold-laptop .toolbar--laptop .toolbar-btn { min-width: 40px; }
-html.foldable.fold-laptop .toolbar--laptop .toolbar-separator { display: none; }
-html.foldable.fold-laptop .toolbar--laptop .element-selector { max-width: min(150px, 42vw); }
-html.foldable.fold-laptop .fold-layout .editor-center { max-height: max(80px, calc(var(--fold-laptop-script-bottom, var(--fold-top)) - var(--fold-content-top, 100px))); }
-html.foldable.fold-laptop .fold-panel-dock { top: var(--fold-laptop-panel-top, calc(var(--fold-top) + var(--fold-height))); }
 
 /* Fixed back/close buttons frame one horizontally scrolling row. The popup
    covers row two, with Tab dismissing it before the normal controls are used. */

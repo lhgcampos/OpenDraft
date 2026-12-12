@@ -7,7 +7,6 @@ import { expect } from 'expect';
 
 import { addToQueue, batchCounts, batchItems, fallbackTitle, importBatchItem, importData, singleImport, } from './batchImport.js';
 import { importExtensions, importFormatLabel, isImportableExtension, projectImportExtensions } from './importScreenplay.js';
-import { topLevelFolderFiles } from './fileOps.js';
 import { pluginRegistry } from '../plugins/registry.js';
 
 const bytes = (text) => new TextEncoder().encode(text).buffer ;
@@ -108,15 +107,6 @@ describe('review follow-ups', () => {
     const picked = [{ name: 'README.txt', bytes: bytes('notes') }];
     expect(batchItems(picked, EXTENSIONS, [], newId, true)[0].status).toBe('review');
     expect(batchItems(picked, EXTENSIONS, [], newId, false)[0].status).toBe('waiting');
-  });
-
-  it('takes only the files directly in a picked folder, none hidden', () => {
-    const file = (path) => ({ name: path.split('/').pop(), webkitRelativePath: path });
-    const kept = topLevelFolderFiles([
-      file('Season/Pilot.fdx'), file('Season/Old/Pilot.fdx'), file('Season/.git/HEAD'),
-      file('Season/.DS_Store'), file('Season/~$Draft.docx'), file('Season/Episode 2.fountain'),
-    ]);
-    expect(kept.map((f) => f.webkitRelativePath)).toEqual(['Season/Episode 2.fountain', 'Season/Pilot.fdx']);
   });
 
   it('never lets a plugin take over Word', () => {

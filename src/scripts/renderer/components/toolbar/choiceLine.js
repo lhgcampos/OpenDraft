@@ -1,14 +1,10 @@
 import { useEffect } from 'react';
 
-import { FOLD_CHANGE_EVENT } from '../../utils/foldPosture.js';
-
-
 /** The same second row for every built-in toolbar popup, including overflow. */
 export function toolbarChoiceLine(trigger) {
   try {
-    const toolbar = trigger.closest('.toolbar');
-    if (!toolbar || !(toolbar.classList.contains('toolbar--laptop')
-      || document.documentElement.classList.contains('fold-book'))) return null;
+    const toolbar = trigger.closest('.toolbar--choice-line');
+    if (!toolbar) return null;
     const box = toolbar.getBoundingClientRect();
     const style = getComputedStyle(toolbar);
     const left = parseFloat(style.paddingLeft) || 0;
@@ -22,26 +18,18 @@ export function toolbarChoiceLine(trigger) {
   }
 }
 
-/** Follow native geometry too. Close on a posture change, preserving focus
- * only when it still belongs to this popup. Do not steal a dialog's focus. */
+/** Dismiss when focus leaves the popup and its trigger. */
 export function useChoiceLineLifecycle(
   open, trigger, popup, close,
 ) {
   useEffect(() => {
     if (!open) return;
-    const dismiss = () => {
-      const owned = popup.current?.contains(document.activeElement) || trigger.current === document.activeElement;
-      close();
-      if (owned) trigger.current?.focus();
-    };
     const focus = (e) => {
       if (e.target instanceof Element && e.target.closest('.toolbar-choice-line, .od-select-popup--line')) return;
       if (e.target instanceof Node && !popup.current?.contains(e.target) && e.target !== trigger.current) close();
     };
-    window.addEventListener(FOLD_CHANGE_EVENT, dismiss);
     document.addEventListener('focusin', focus);
     return () => {
-      window.removeEventListener(FOLD_CHANGE_EVENT, dismiss);
       document.removeEventListener('focusin', focus);
     };
   }, [open, trigger, popup, close]);
@@ -69,7 +57,7 @@ export function moveChoiceFocus(e) {
   controls[next]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
-/** Reposition after React applies keyboard/viewport geometry to the toolbar. */
+/** Reposition after React applies viewport geometry to the toolbar. */
 export function useChoiceLinePosition(open, trigger, refresh) {
   useEffect(() => {
     const toolbar = trigger.current?.closest('.toolbar');
@@ -80,11 +68,9 @@ export function useChoiceLinePosition(open, trigger, refresh) {
     const mutation = new MutationObserver(update);
     resize.observe(toolbar);
     mutation.observe(toolbar, { attributes: true, attributeFilter: ['style', 'class'] });
-    window.addEventListener('opendraft:keyboardchange', update);
     window.visualViewport?.addEventListener('scroll', update);
     return () => {
       resize.disconnect(); mutation.disconnect(); cancelAnimationFrame(frame);
-      window.removeEventListener('opendraft:keyboardchange', update);
       window.visualViewport?.removeEventListener('scroll', update);
     };
   }, [open, trigger, refresh]);

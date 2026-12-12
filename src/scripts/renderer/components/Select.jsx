@@ -98,11 +98,10 @@ function anchorTo(trigger) {
 }
 
 /**
- * Book and laptop toolbars put pulldowns in their second row. Other selects
+ * Toolbars can request a horizontal second row. Other selects
  * keep their ordinary popup geometry, including those in dialogs and footers.
  */
 export function choiceLineFor(trigger) {
-  if (typeof document === 'undefined') return null;
   const line = toolbarChoiceLine(trigger);
   return line ? { left: line.left, top: line.top, minWidth: line.width,
     maxWidth: line.width, maxHeight: line.height, line: { width: line.width, height: line.height } } : null;

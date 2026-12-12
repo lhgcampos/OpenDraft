@@ -1,5 +1,4 @@
 import { getDesktop } from '../desktop/bridge.js';
-import { onlineServicesEnabled } from '../services/onlinePolicy.js';
 import ElementNumberDialog from './ElementNumberDialog.jsx';
 import { usePluginDataStore } from '../stores/pluginDataStore.js';
 import { mapElementNumberTarget, } from '../editor/elementNumberTarget.js';
@@ -22,7 +21,6 @@ import { activeTemplateHints, computeBreaks } from '../editor/pagination.js';
 import { useProjectStore } from '../stores/projectStore.js';
 import { useAssetStore } from '../stores/assetStore.js';
 import { api } from '../services/api.js';
-import { requestHandwriting } from '../utils/handwriting.js';
 import { requestElementMenu } from '../utils/elementMenu.js';
 import { isInAvRow, isInAvCell, avCellSideAt, avRowContext, readColumnConfig, avColumnDataCount, avBlockAtSelection, AV_DEFAULT_COLUMNS, AV_ASPECT_RATIOS, AV_BLANK_FRAME } from '../editor/extensions/AvBlock.js';
 import { avCellElementRules, scriptBodyElementRules } from '../utils/avCellElements.js';
@@ -35,11 +33,7 @@ import { FOCUS_MODE_SHORTCUT } from '../editor/extensions/FocusMode.js';
 import { showToast } from './Toast.jsx';
 import { APP_COMMAND_EVENT, REPLACE_DOCUMENT_EVENT, } from '../utils/appCommands.js';
 import { WORKSPACE_PRESET_IDS } from '../utils/workspaceLayout.js';
-import { useFoldState } from '../hooks/useFoldState.js';
-import { useWritingViewport } from '../utils/writingViewport.js';
-import { companionView, foldCompanionPlacement } from '../utils/foldCompanion.js';
 import { useWorkspaceDocksAvailable } from '../hooks/useWorkspaceDocks.js';
-import { statusColumnX, useFoldedMenuPosition } from '../hooks/useFoldedMenuPosition.js';
 import { formatFileFailure } from '../services/fileDiagnostics.js';
 import { useTranslation, Trans } from 'react-i18next';
 import { BUILTIN } from '../editor/languageCatalog.js';
@@ -148,13 +142,7 @@ import {
   supportsOpenInPlace,
 
 } from '../utils/fileOps.js';
-import { isDesktopApp, isWeb, supportsApplePencil, supportsMultipleWindows } from '../services/platform.js';
-import {
-  checkForUpdate,
-  betaUpdatesAvailableHere,
-  getBetaUpdatesEnabled,
-  setBetaUpdatesEnabled,
-} from '../services/updateCheck.js';
+import { isDesktopApp } from '../services/platform.js';
 import { getCompatEntries } from '../services/compat.js';
 import { reportSaveError } from '../stores/saveErrorStore.js';
 
@@ -230,7 +218,6 @@ import {
   FaBook,
   FaStethoscope,
   FaClipboardCheck,
-  FaCloudDownloadAlt,
   FaSearchPlus,
   FaSearchMinus,
   FaUpload,
@@ -367,7 +354,6 @@ const MenuBar = ({
   const spellcheckLanguages = useSpellcheckLanguages(editor);
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const online = onlineServicesEnabled();
   const [activeMenu, setActiveMenu] = useState(null);
   // Menu items read the selection and document as they render (#229).
   useEditorTransactions(editor, activeMenu !== null);
@@ -1278,28 +1264,6 @@ const MenuBar = ({
   const suggesting = useSuggestModeStore((st) => st.suggesting);
   const suggestLocked = useSuggestModeStore((st) => st.locked);
   const suggestionsPanelOpen = useSuggestModeStore((st) => st.panelOpen);
-  // Asked of the platform rather than assumed: iPad can tile a second window
-  // but iPhone cannot, and Android needs API 32+ (issue #63). Desktop answers
-  // true immediately, so the item never flickers in there.
-  const [canOpenWindow, setCanOpenWindow] = useState(isDesktopApp());
-
-  useEffect(() => {
-    if (canOpenWindow) return;
-    let cancelled = false;
-    supportsMultipleWindows()
-      .then((supported) => {
-        if (!cancelled) setCanOpenWindow(supported);
-      })
-      .catch((err) => {
-        // supportsMultipleWindows swallows its own failures; this is only here
-        // so a rejected promise can never surface as an unhandled rejection.
-        console.warn('[menu] multi-window check failed:', err);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [canOpenWindow]);
-
   // ── Diagnostics (Help menu) ──
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
@@ -3007,22 +2971,6 @@ const MenuBar = ({
     return result;
   };
 
-  const foldState = useFoldState();
-  const statisticsOpen = useEditorStore(state => state.statisticsOpen);
-  const automaticCompanion = foldCompanionPlacement(foldState) !== null;
-  const companion = companionView({ outlineOpen, beatBoardOpen, indexCardsOpen,
-    statisticsOpen, splitScreenOpen, splitScreenPane }, false);
-  const splitShown = splitScreenOpen || (automaticCompanion && companion.pane !== null);
-  const shownPane = automaticCompanion ? companion.pane : splitScreenPane;
-  const closeSplit = () => {
-    if (splitScreenOpen) toggleSplitScreen();
-    else if (automaticCompanion && companion.main) {
-      if (companion.pane === 'outline') toggleOutline();
-      else if (companion.pane === 'beat-board') toggleBeatBoard();
-      else toggleIndexCards();
-    }
-  };
-
   // File's opening commands: the whole of File on the project screens.
   const openingItems = [
     {
@@ -3036,7 +2984,7 @@ const MenuBar = ({
       shortcut: inEditor ? `${mod}N` : undefined,
       action: fileCommand('new-script'),
     },
-    ...(canOpenWindow ? [{
+    {
       icon: <FaFile />,
       label: t('menu:file.newWindow'),
       action: async () => {
@@ -3047,7 +2995,7 @@ const MenuBar = ({
           showToast(t('menu:toasts.newWindowFailed', { message: err instanceof Error ? err.message : String(err) }), 'error');
         }
       },
-    }] : []),
+    },
     { separator: true, label: '' },
     {
       icon: <FaFileImport />, label: t('menu:file.import'),
@@ -3073,7 +3021,7 @@ const MenuBar = ({
       icon: <FaFolderOpen />,
       // "Files" is the app on iOS and Android; on desktop the same action
       // is just opening a file from disk.
-      label: isDesktopApp() ? t('menu:file.openFileFromDisk') : t('menu:file.openFromFiles'),
+      label: t('menu:file.openFileFromDisk'),
       action: fileCommand('open-file'),
     }] : []),
     // Desktop: a folder of screenplay files becomes a project that keeps
@@ -3287,14 +3235,6 @@ const MenuBar = ({
         { icon: <FaPaste />, label: t('menu:edit.pasteAsFountain'), shortcut: `⇧${mod}V`, action: handlePasteAsFountain, disabled: !editor },
         { icon: <FaMousePointer />, label: t('menu:edit.selectAll'), shortcut: `${mod}A`, action: () => editor?.chain().focus().selectAll().run() },
         { separator: true, label: '' },
-        ...(supportsApplePencil()
-          ? [{
-            icon: <FaPencilAlt />,
-            label: t('menu:edit.handwriting'),
-            action: requestHandwriting,
-            disabled: !editor,
-          }]
-          : []),
         { icon: <FaSearch />, label: t('menu:edit.findReplace'), shortcut: `${mod}F`, action: () => setSearchOpen(true) },
         { icon: <FaHashtag />, label: t('menu:edit.goToPage'), shortcut: `${mod}G`, action: () => setGoToPageOpen(true) },
         { icon: <FaBookmark />, label: t('menu:edit.addBookmark'), action: () => { if (editor) editBookmarkAtSelection(editor); }, disabled: !editor },
@@ -3567,20 +3507,18 @@ const MenuBar = ({
             { icon: <FaListUl />, ...check(outlineOpen, t('menu:view.outline')), action: toggleOutline },
             { icon: <FaMap />, ...check(storyMapOpen, t('menu:view.storyMap')), title: t('menu:view.storyMapTip'), action: toggleStoryMap },
             {
-              icon: <FaClone />, ...check(splitShown, t('menu:view.splitScreen')), children: [
-                ...(!automaticCompanion ? [
-                  { ...check(splitScreenMode === 'side-by-side' && splitScreenOpen, t('menu:view.sideBySide'), true), action: () => setSplitScreenMode('side-by-side') },
-                  { ...check(splitScreenMode === 'stacked' && splitScreenOpen, t('menu:view.stacked'), true), action: () => setSplitScreenMode('stacked') },
-                  { separator: true, label: '' },
-                ] : []),
-                { ...check(!splitShown, t('menu:view.onePane'), true), action: closeSplit },
+              icon: <FaClone />, ...check(splitScreenOpen, t('menu:view.splitScreen')), children: [
+                { ...check(splitScreenMode === 'side-by-side' && splitScreenOpen, t('menu:view.sideBySide'), true), action: () => setSplitScreenMode('side-by-side') },
+                { ...check(splitScreenMode === 'stacked' && splitScreenOpen, t('menu:view.stacked'), true), action: () => setSplitScreenMode('stacked') },
+                { separator: true, label: '' },
+                { ...check(!splitScreenOpen, t('menu:view.onePane'), true), action: toggleSplitScreen },
                 { separator: true, label: '' },
                 {
                   label: t('menu:view.secondPane'), children: [
-                    { icon: <FaFileAlt />, ...check(shownPane === 'page-view' && splitShown, t('menu:view.pageView'), true), action: () => setSplitScreenPane('page-view') },
-                    { icon: <FaTh />, ...check(shownPane === 'index-cards' && splitShown, t('menu:view.indexCards'), true), action: () => setSplitScreenPane('index-cards') },
-                    { icon: <FaListUl />, ...check(shownPane === 'outline' && splitShown, t('menu:view.outline'), true), action: () => setSplitScreenPane('outline') },
-                    { icon: <FaStream />, ...check(shownPane === 'beat-board' && splitShown, t('menu:view.beatBoard'), true), action: () => setSplitScreenPane('beat-board') },
+                    { icon: <FaFileAlt />, ...check(splitScreenPane === 'page-view' && splitScreenOpen, t('menu:view.pageView'), true), action: () => setSplitScreenPane('page-view') },
+                    { icon: <FaTh />, ...check(splitScreenPane === 'index-cards' && splitScreenOpen, t('menu:view.indexCards'), true), action: () => setSplitScreenPane('index-cards') },
+                    { icon: <FaListUl />, ...check(splitScreenPane === 'outline' && splitScreenOpen, t('menu:view.outline'), true), action: () => setSplitScreenPane('outline') },
+                    { icon: <FaStream />, ...check(splitScreenPane === 'beat-board' && splitScreenOpen, t('menu:view.beatBoard'), true), action: () => setSplitScreenPane('beat-board') },
                   ],
                 },
               ],
@@ -3882,54 +3820,6 @@ const MenuBar = ({
   ] : [fileMenu];
 
   // Help sits at the right-hand end of the bar, after the spacer.
-  /**
-   * Help → Check for Updates (issue #106).
-   *
-   * Unlike the silent check on launch this one always answers: it ignores the
-   * throttle, the snooze and any earlier Dismiss, and says so when it cannot
-   * reach the manifest rather than looking like it did nothing. When there is
-   * an update the banner shows it, so there is one place the buttons live.
-   */
-  const [checkingUpdate, setCheckingUpdate] = useState(false);
-  const handleCheckForUpdates = async () => {
-    if (checkingUpdate) return;
-    setCheckingUpdate(true);
-    try {
-      const outcome = await checkForUpdate(true);
-      if (outcome.status === 'up-to-date') {
-        showToast(t('menu:toasts.upToDate', { version: outcome.version }), 'success');
-      } else if (outcome.status === 'unreachable') {
-        showToast(t('menu:toasts.updateUnreachable'), 'error');
-      }
-      // 'available' needs no toast — the banner is already on screen.
-    } catch (err) {
-      console.error('[MenuBar] update check failed:', err);
-      showToast(t('menu:toasts.updateFailed'), 'error');
-    } finally {
-      setCheckingUpdate(false);
-    }
-  };
-
-  /**
-   * Help → Experimental Updates. Off by default: only someone who asks is
-   * told about beta releases. Store builds get betas from TestFlight and the
-   * Play testing track instead, so the item is only offered on the builds
-   * downloaded from GitHub.
-   */
-  const [betaUpdates, setBetaUpdates] = useState(() => getBetaUpdatesEnabled());
-  const toggleBetaUpdates = () => {
-    const next = !betaUpdates;
-    try {
-      setBetaUpdatesEnabled(next);
-      setBetaUpdates(next);
-      showToast(t(next ? 'menu:toasts.betaUpdatesOn' : 'menu:toasts.betaUpdatesOff'), 'success');
-      if (next) void handleCheckForUpdates();
-    } catch (err) {
-      console.error('[MenuBar] could not change the experimental updates setting:', err);
-      showToast(t('menu:toasts.updateFailed'), 'error');
-    }
-  };
-
   const helpMenu = {
     id: 'Help',
     label: t('menu:help.help'),
@@ -3940,20 +3830,6 @@ const MenuBar = ({
         action: () => setManualOpen(true),
       },
       { separator: true, label: '' },
-      // Meaningless in a browser, where a reload already serves the newest
-      // build, so it is not offered there.
-      ...(online && !isWeb() ? [{
-        icon: <FaCloudDownloadAlt />,
-        label: checkingUpdate ? t('menu:help.checking') : t('menu:help.checkForUpdates'),
-        disabled: checkingUpdate,
-        action: () => { void handleCheckForUpdates(); },
-      }] : []),
-      ...(online && !isWeb() && betaUpdatesAvailableHere() ? [{
-        label: t('menu:help.experimentalUpdates'),
-        title: t('menu:help.experimentalUpdatesTip'),
-        checked: betaUpdates,
-        action: toggleBetaUpdates,
-      }] : []),
       {
         icon: <FaInfoCircle />,
         label: t('menu:help.aboutOpenDraft'),
@@ -4019,15 +3895,7 @@ const MenuBar = ({
       // the dropdown pushes `left` negative and the menu hangs off the leading
       // edge. Not reachable at the 320pt minimum this app supports, but the
       // expression should not be the thing standing between here and there.
-      // A foldable held as a book keeps the menu bar over the script on the
-      // left half; its menus stay on that side of the crease rather than
-      // hanging over it onto the controls side (#231).
-      let rightEdge = window.innerWidth;
-      if (document.documentElement.classList.contains('fold-book')) {
-        const crease = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fold-left'));
-        if (Number.isFinite(crease) && crease > dropdownWidth + 16 && rect.left < crease) rightEdge = crease;
-      }
-      const left = Math.max(8, Math.min(rect.left, rightEdge - dropdownWidth - 8));
+      const left = Math.max(8, Math.min(rect.left, window.innerWidth - dropdownWidth - 8));
 
       // In floating mode, position relative to the panel edges (not individual items)
       // so the dropdown clears the rounded, padded floating menu panel.
@@ -4055,9 +3923,6 @@ const MenuBar = ({
   // Draggable FAB position — persisted to localStorage
   const FAB_POS_KEY = 'opendraft:fabPosition';
   const FAB_SIZE = 36;
-  // How far down the window the iPadOS window control reaches, plus room for
-  // the FAB itself — below this the corner is the app's own again.
-  const FAB_PILL_BAND_PX = 56;
   const [fabPos, setFabPos] = useState(() => {
     try {
       const s = localStorage.getItem('opendraft:fabPosition');
@@ -4073,77 +3938,12 @@ const MenuBar = ({
   });
   const fabDragRef = useRef(null);
   const fabWasDragRef = useRef(false);
-  const [laptopScriptBottom, setLaptopScriptBottom] = useState(null);
-  useEffect(() => {
-    if (!foldState.foldable) {
-      setLaptopScriptBottom(null);
-      return;
-    }
-    const root = document.documentElement;
-    const read = () => {
-      const bottom = parseFloat(root.style.getPropertyValue('--fold-laptop-script-bottom'));
-      setLaptopScriptBottom(Number.isFinite(bottom) ? bottom : null);
-    };
-    read();
-    const observer = new MutationObserver(read);
-    observer.observe(root, { attributes: true, attributeFilter: ['style'] });
-    return () => observer.disconnect();
-  }, [foldState.foldable]);
-  const menuViewport = useWritingViewport(foldState.foldable && laptopScriptBottom !== null);
-  const defaultFab = useFoldedMenuPosition(foldState.foldable && foldState.size === 'phone' && laptopScriptBottom === null, navPanelWidth);
-  const defaultFabRef = useRef(defaultFab);
-  defaultFabRef.current = defaultFab;
-  // A drag that ends over the folded cover's status column drops the button
-  // back into it, centred, so it can be put back after being moved out.
-  const settleFabPos = useCallback((pos) => {
-    const x = statusColumnX(pos.x, defaultFabRef.current.statusColumn);
-    return x === null ? pos : { ...pos, x };
-  }, []);
-  const fabX = Math.max(0, Math.min(fabPos?.x ?? defaultFab.x, window.innerWidth - FAB_SIZE));
-  // A tabletop toolbar has left the top strip. Keep the menu in that strip,
-  // including a saved drag position, while preserving the saved cover choice.
-  const fabBottom = menuViewport && laptopScriptBottom !== null
-    ? Math.min(menuViewport.top + menuViewport.height, laptopScriptBottom) - 8
-    : window.innerHeight;
-  const fabY = Math.max(0, Math.min(fabPos?.y ?? defaultFab.y, fabBottom - FAB_SIZE));
-  // On Android the WebView extends behind the (transparent) status bar, so a
-  // FAB rendered at top: 10px sits in the system-bar touch region and never
-  // receives taps. Clamp the rendered top below the status bar (28dp fallback
-  // when env() reports 0, otherwise the real inset).
-  const isAndroidWebView = typeof document !== 'undefined'
-    && document.documentElement.classList.contains('android');
-  const fabTopStyle = isAndroidWebView
-    ? `max(${fabY}px, calc(max(env(safe-area-inset-top), 28px) + 8px))`
-    : `max(${fabY}px, calc(env(safe-area-inset-top, 0px) + 8px))`;
-  // Same problem on the other axis: iPadOS draws its window-management pill
-  // over the top-leading corner of a windowed app, and the FAB's default spot
-  // is right underneath it. This FAB *is* the menu while the toolbar is
-  // hidden, so a buried one leaves no way to reach anything (issue #66).
-  // --ios-window-gutter is 0 unless the app is in a window, and the clamp only
-  // applies in the band the pill occupies — lower down, the leading edge is
-  // the user's to park on.
-  const fabLeftFloor = fabY < FAB_PILL_BAND_PX
-    ? 'calc(env(safe-area-inset-left, 0px) + var(--ios-window-gutter, 0px))'
-    : 'env(safe-area-inset-left, 0px)';
-  // ...and never under system UI on the trailing side either. The iPhone Duo's
-  // cover screen keeps its clock and status in a column down the right edge,
-  // which is exactly where a folded foldable parks this button by default
-  // (useFoldedMenuPosition), so it sat behind the camera and the clock.
-  // Except where it is in that status column on purpose — a folded foldable's
-  // default (useFoldedMenuPosition), or the writer dragging it back there:
-  // that is the one place it covers nothing. Anywhere else a dragged position
-  // is clamped as usual.
-  // A saved position over the column is drawn centred in it, so one dragged
-  // there before drops landed centred still lines up with the clock.
-  const fabColumnX = fabPos ? statusColumnX(fabX, defaultFab.statusColumn) : null;
-  const fabInStatusBar = fabPos ? fabColumnX !== null : defaultFab.inStatusBar;
-  const fabLeftStyle = fabInStatusBar
-    ? `${fabColumnX ?? fabX}px`
-    : `clamp(${fabLeftFloor}, ${fabX}px, calc(100vw - ${FAB_SIZE}px - env(safe-area-inset-right, 0px)))`;
+  const fabElRef = useRef(null);
+  const fabX = Math.max(0, Math.min(fabPos?.x ?? navPanelWidth + 14, window.innerWidth - FAB_SIZE));
+  const fabY = Math.max(8, Math.min(fabPos?.y ?? 10, window.innerHeight - FAB_SIZE));
 
-  // Desktop: pointer events with capture for mouse drag
+  // Pointer capture keeps a drag attached to the button.
   const handleFabPointerDown = useCallback((e) => {
-    if (e.pointerType === 'touch') return; // Touch handled separately below
     try { (e.currentTarget ).setPointerCapture(e.pointerId); } catch {}
     fabDragRef.current = {
       startX: e.clientX, startY: e.clientY,
@@ -4154,7 +3954,6 @@ const MenuBar = ({
   }, [fabX, fabY]);
 
   const handleFabPointerMove = useCallback((e) => {
-    if (e.pointerType === 'touch') return;
     const d = fabDragRef.current;
     if (!d) return;
     const dx = e.clientX - d.startX;
@@ -4174,16 +3973,15 @@ const MenuBar = ({
   }, [FAB_SIZE]);
 
   const handleFabPointerUp = useCallback((e) => {
-    if (e.pointerType === 'touch') return;
     const d = fabDragRef.current;
     fabDragRef.current = null;
     if (!d) return;
     fabWasDragRef.current = true;
     if (d.isDrag) {
-      const pos = settleFabPos({
+      const pos = {
         x: Math.max(0, Math.min(window.innerWidth - FAB_SIZE, d.originX + (e.clientX - d.startX))),
         y: Math.max(0, Math.min(window.innerHeight - FAB_SIZE, d.originY + (e.clientY - d.startY))),
-      });
+      };
       setFabPos(pos);
       localStorage.setItem(FAB_POS_KEY, JSON.stringify(pos));
     } else {
@@ -4191,77 +3989,7 @@ const MenuBar = ({
       setActiveMenu(null);
       setOpenSubmenu(null);
     }
-  }, [FAB_POS_KEY, FAB_SIZE, settleFabPos]);
-
-  // Touch: native listeners on the FAB element via ref (WKWebView + Android WebView)
-  const fabElRef = useRef(null);
-  const fabPosRef = useRef(fabPos);
-  fabPosRef.current = fabPos;
-
-  useEffect(() => {
-    const el = fabElRef.current;
-    if (!el) return;
-
-    const onTouchStart = (e) => {
-      e.stopPropagation(); // Prevent swipe handlers on parent elements
-      const t = e.touches[0];
-      const pos = fabPosRef.current;
-      fabDragRef.current = {
-        startX: t.clientX, startY: t.clientY,
-        originX: Math.max(0, Math.min(pos?.x ?? defaultFabRef.current.x, window.innerWidth - FAB_SIZE)),
-        originY: Math.max(0, Math.min(pos?.y ?? defaultFabRef.current.y, window.innerHeight - FAB_SIZE)),
-        isDrag: false,
-      };
-    };
-    const onTouchMove = (e) => {
-      const d = fabDragRef.current;
-      if (!d) return;
-      const t = e.touches[0];
-      const dx = t.clientX - d.startX;
-      const dy = t.clientY - d.startY;
-      if (!d.isDrag && Math.abs(dx) + Math.abs(dy) > 5) {
-        d.isDrag = true;
-        setFloatingMenuOpen(false);
-        setActiveMenu(null);
-        setOpenSubmenu(null);
-      }
-      if (d.isDrag) {
-        e.preventDefault();
-        e.stopPropagation();
-        setFabPos({
-          x: Math.max(0, Math.min(window.innerWidth - FAB_SIZE, d.originX + dx)),
-          y: Math.max(0, Math.min(window.innerHeight - FAB_SIZE, d.originY + dy)),
-        });
-      }
-    };
-    const onTouchEnd = (e) => {
-      const d = fabDragRef.current;
-      fabDragRef.current = null;
-      if (!d) return;
-      if (d.isDrag) {
-        fabWasDragRef.current = true;
-        // Reset after a short delay so the flag doesn't block future taps
-        // (onClick may not fire on mobile after a drag to reset it)
-        setTimeout(() => { fabWasDragRef.current = false; }, 400);
-        const t = e.changedTouches[0];
-        const pos = settleFabPos({
-          x: Math.max(0, Math.min(window.innerWidth - FAB_SIZE, d.originX + (t.clientX - d.startX))),
-          y: Math.max(0, Math.min(window.innerHeight - FAB_SIZE, d.originY + (t.clientY - d.startY))),
-        });
-        setFabPos(pos);
-        localStorage.setItem(FAB_POS_KEY, JSON.stringify(pos));
-      }
-    };
-
-    el.addEventListener('touchstart', onTouchStart, { passive: false });
-    document.addEventListener('touchmove', onTouchMove, { passive: false });
-    document.addEventListener('touchend', onTouchEnd);
-    return () => {
-      el.removeEventListener('touchstart', onTouchStart);
-      document.removeEventListener('touchmove', onTouchMove);
-      document.removeEventListener('touchend', onTouchEnd);
-    };
-  }, [FAB_POS_KEY, FAB_SIZE, toolbarMode, settleFabPos]);
+  }, [FAB_POS_KEY, FAB_SIZE]);
 
   // Click: fallback for tap (works everywhere)
   const handleFabClick = useCallback(() => {
@@ -4354,16 +4082,7 @@ const MenuBar = ({
     return () => window.removeEventListener('resize', measure);
   }, [toolbarMode, floatingMenuOpen]);
 
-  // The docked bar drops its menu labels, keeping the icons, when they do not
-  // fit — the left half of a foldable held like a book is about 420px, which
-  // the labelled menus overrun, so Help and the sign-in badge ended up under
-  // the controls on the other half. Measured rather than set at a breakpoint:
-  // the room depends on the device, and the labels' width on the language.
-  // The width the labels needed is kept, so they come back once it is there.
-  // On phones and narrow windows the stylesheet already makes the bar scroll
-  // sideways with its labels showing; overflow there is by design, so the
-  // labels stay. Only book posture, where scrolling is a last resort beside
-  // the hinge, drops them.
+  // Keep labels when the bar scrolls. Otherwise fall back to icons if needed.
   const [menuIconsOnly, setMenuIconsOnly] = useState(false);
   const labelledMenuWidth = useRef(0);
   useLayoutEffect(() => {
@@ -4380,8 +4099,7 @@ const MenuBar = ({
     const fit = () => {
       try {
         const overflowX = getComputedStyle(bar).overflowX;
-        const scrollsByDesign = (overflowX === 'auto' || overflowX === 'scroll')
-          && !document.documentElement.classList.contains('fold-book');
+        const scrollsByDesign = overflowX === 'auto' || overflowX === 'scroll';
         if (scrollsByDesign) {
           apply(false);
         } else if (!bar.classList.contains('menu-bar--icons')) {
@@ -4402,7 +4120,7 @@ const MenuBar = ({
     const observer = new ResizeObserver(fit);
     observer.observe(bar);
     return () => observer.disconnect();
-  }, [toolbarMode, menuI18n.language, menus.length, foldState.fold]);
+  }, [toolbarMode, menuI18n.language, menus.length]);
 
   const menuBarClass = `${toolbarMode === 'comfortable' ? 'menu-bar chrome-comfortable' : 'menu-bar'}${menuIconsOnly ? ' menu-bar--icons' : ''}`;
 
@@ -4479,10 +4197,11 @@ const MenuBar = ({
             aria-controls={floatingMenuOpen ? `${menuId}-bar` : undefined}
             onKeyDown={keyboard.onFabKeyDown}
             className={`menu-fab ${floatingMenuOpen ? 'menu-fab--open' : ''}`}
-            style={{ left: fabLeftStyle, top: fabTopStyle }}
+            style={{ left: fabX, top: fabY }}
             onPointerDown={handleFabPointerDown}
             onPointerMove={handleFabPointerMove}
             onPointerUp={handleFabPointerUp}
+            onPointerCancel={() => { fabDragRef.current = null; }}
             onClick={handleFabClick}
             onMouseDown={(e) => {
               keepEditorSelection(e);

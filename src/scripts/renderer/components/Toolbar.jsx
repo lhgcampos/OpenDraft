@@ -1,5 +1,5 @@
 import { ChoiceLineBack, ChoiceLineClose } from './toolbar/ChoiceLineControls.jsx';
-import React, { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } from 'react';
+import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -61,11 +61,7 @@ import { isTitlePageRuleId, AV_BLOCK_RULE_ID } from '../stores/formattingTypes.j
 import { isInAvCell, isInAvRow, avCellSideAt } from '../editor/extensions/AvBlock.js';
 import { avCellElementRules, scriptBodyElementRules } from '../utils/avCellElements.js';
 import Select from './Select.jsx';
-import { useFoldState } from '../hooks/useFoldState.js';
 import { useWorkspaceDocksAvailable } from '../hooks/useWorkspaceDocks.js';
-import { usePhoneScreen } from '../hooks/usePhoneScreen.js';
-import { PHONE_DEVICE_CHANGE_EVENT } from '../utils/phoneDevice.js';
-import { FOLD_CHANGE_EVENT } from '../utils/foldPosture.js';
 import { formatShortcut } from '../utils/shortcuts.js';
 import { elementShortcutSpec } from '../utils/elementShortcuts.js';
 import { elementLabel, elementDescription } from '../editor/elementLabels.js';
@@ -86,8 +82,6 @@ import { panelIcon, usePanelLabel } from './toolbar/toolbarMeta.jsx';
 import ZoomControl from './toolbar/ZoomControl.jsx';
 import LayoutSwitcher from './toolbar/LayoutSwitcher.jsx';
 import ViewsMenu from './toolbar/ViewsMenu.jsx';
-import { laptopToolbarPlacement } from '../utils/foldToolbar.js';
-import { useWritingViewport } from '../utils/writingViewport.js';
 import { toolbarChoiceLine, useChoiceLineLifecycle, useChoiceLinePosition, moveChoiceFocus } from './toolbar/choiceLine.js';
 
 
@@ -234,7 +228,6 @@ function useBarContextMenu(editor) {
  * has been given.
  */
 const ControlBar = ({ editor, bar, items, hidden, editorMain = null }) => {
-  const foldState = useFoldState();
   const docksAvailable = useWorkspaceDocksAvailable();
   const { t } = useTranslation(['toolbar', 'common']);
   const {
@@ -287,12 +280,7 @@ const ControlBar = ({ editor, bar, items, hidden, editorMain = null }) => {
     'pageLayout',
   );
   const isTop = bar === 'top';
-  const phone = usePhoneScreen();
-  /** The label a control shows here: a phone's toolbar has room for icons only. */
-  const labelOf = useCallback((id) => {
-    const mode = effectiveLabel(id, bar, toolbarLayout);
-    return isTop && phone && (mode === 'text' || mode === 'both') ? 'icon' : mode;
-  }, [bar, toolbarLayout, isTop, phone]);
+  const labelOf = useCallback((id) => effectiveLabel(id, bar, toolbarLayout), [bar, toolbarLayout]);
   // Focus Mode hides the toolbar like Hidden does, keeping the saved choice.
   const toolbarMode = focusMode ? 'hidden' : savedToolbarMode;
 
@@ -515,53 +503,6 @@ const ControlBar = ({ editor, bar, items, hidden, editorMain = null }) => {
 
   // ── Responsive overflow (toolbar only) ──────────────────────────────
   const toolbarRef = useRef(null);
-  const laptopEligible = isTop && foldState.foldable && foldState.fold === 'laptop'
-    && !focusMode && (toolbarMode !== 'hidden' || foldState.size === 'phone');
-  const visibleViewport = useWritingViewport(laptopEligible);
-  const [menuBottom, setMenuBottom] = useState(28);
-  useLayoutEffect(() => {
-    if (!laptopEligible) return;
-    const container = document.querySelector('.app-container');
-    if (!container) return;
-    let menu = null;
-    const measure = () => setMenuBottom(menu?.getBoundingClientRect().bottom ?? 28);
-    const resize = new ResizeObserver(measure);
-    const observeMenu = () => {
-      const next = container.querySelector('.menu-bar:not(.menu-bar--floating)');
-      if (next === menu) return;
-      resize.disconnect();
-      menu = next;
-      if (menu) resize.observe(menu);
-      measure();
-    };
-    measure();
-    observeMenu();
-    const children = new MutationObserver(observeMenu);
-    children.observe(container, { childList: true });
-    return () => { children.disconnect(); resize.disconnect(); };
-  }, [laptopEligible]);
-  const laptopPlacement = useMemo(() => visibleViewport
-    ? laptopToolbarPlacement(foldState, visibleViewport, menuBottom) : null, [foldState, visibleViewport, menuBottom]);
-  const laptopActive = !!laptopPlacement;
-  useLayoutEffect(() => {
-    if (!isTop) return;
-    const style = document.documentElement.style;
-    if (laptopPlacement) {
-      style.setProperty('--fold-laptop-script-bottom', `${laptopPlacement.scriptBottom}px`);
-      style.setProperty('--fold-laptop-panel-top', `${laptopPlacement.panelTop}px`);
-    }
-    // A native overlaid keyboard need not resize the WebView. Once the new
-    // script height is applied, reveal the typing caret without focusing an
-    // inactive editor or changing the reading position of a reader.
-    const frame = laptopPlacement && editor?.isFocused ? requestAnimationFrame(() => {
-      if (!editor.isDestroyed && editor.isFocused) editor.commands.scrollIntoView();
-    }) : 0;
-    return () => {
-      cancelAnimationFrame(frame);
-      style.removeProperty('--fold-laptop-script-bottom');
-      style.removeProperty('--fold-laptop-panel-top');
-    };
-  }, [isTop, laptopPlacement, editor]);
   const [hiddenItems, setHiddenItems] = useState(new Set());
   const overflowKeyboard = useRef(false);
   const closeTextColor = useCallback(() => setTextColorOpen(false), []);
@@ -621,7 +562,6 @@ const ControlBar = ({ editor, bar, items, hidden, editorMain = null }) => {
   // cursor rather than with the window, so it is the one the ResizeObserver
   // below cannot see. A plugin registering a control changes it too.
   useEffect(() => { remeasureRef.current(); }, [isInsideAvRow]);
-  useEffect(() => { if (laptopActive) remeasureRef.current(); }, [laptopActive, activeElement, cursorFont, cursorSize, activeTemplate, t]);
   useEffect(() => pluginRegistry.subscribe(() => remeasureRef.current()), []);
 
   // Measure toolbar overflow and decide which controls fold into the menu
@@ -667,38 +607,7 @@ const ControlBar = ({ editor, bar, items, hidden, editorMain = null }) => {
         totalWidth += outerWidth(el);
       }
 
-      // A foldable held as a book wraps the toolbar onto two rows on the
-      // right half (screenplay.css, #231). Width sums cannot say how groups
-      // pack into rows, so measure the wrapped layout itself, hiding groups in
-      // the usual order until both rows hold what is left, with room for the
-      // "…" button that then appears.
-      const twoRows = document.documentElement.classList.contains('fold-book') || toolbar.classList.contains('toolbar--laptop');
-      if (twoRows) {
-        const visible = () => Array.from(toolbar.children).filter((c) => (c ).offsetWidth > 0 && (c ).offsetHeight > 0 && !c.classList.contains('toolbar-spacer'));
-        const roomForOverflow = () => {
-          if (toolbar.querySelector('.toolbar-overflow-wrap')) return true;
-          const kids = visible();
-          if (kids.length === 0) return true;
-          const firstTop = Math.min(...kids.map(k => k.offsetTop));
-          const lastTop = Math.max(...kids.map(k => k.offsetTop));
-          if (lastTop - firstTop < 10) return true; // one row used: the second is free
-          if (getComputedStyle(toolbar).direction === 'rtl') {
-            const lastLeft = Math.min(...kids.filter(k => k.offsetTop >= lastTop - 2).map(k => k.offsetLeft));
-            return lastLeft >= (parseFloat(getComputedStyle(toolbar).paddingLeft) || 0) + OVERFLOW_BTN_WIDTH + 4;
-          }
-          const lastRight = Math.max(...kids.filter(k => k.offsetTop >= lastTop - 2).map(k => k.offsetLeft + k.offsetWidth));
-          const padRight = parseFloat(getComputedStyle(toolbar).paddingRight) || 0;
-          return toolbar.clientWidth - padRight - lastRight >= OVERFLOW_BTN_WIDTH + 4;
-        };
-        const fits = () => toolbar.scrollHeight <= toolbar.clientHeight + 1 && roomForOverflow();
-        for (const id of hideOrder) {
-          if (fits()) break;
-          for (const { el, key } of placed.filter(p => p.key === id)) {
-            newHidden.add(key);
-            el.style.display = 'none';
-          }
-        }
-      } else if (totalWidth > containerWidth) {
+      if (totalWidth > containerWidth) {
         let currentTotal = totalWidth + OVERFLOW_BTN_WIDTH;
         for (const id of hideOrder) {
           if (currentTotal <= containerWidth) break;
@@ -742,24 +651,6 @@ const ControlBar = ({ editor, bar, items, hidden, editorMain = null }) => {
       remeasure();
     });
     ro.observe(toolbar);
-    // Phone chrome switched on or off (main.tsx): every button changed size.
-    window.addEventListener(PHONE_DEVICE_CHANGE_EVENT, remeasure);
-    // A fold changes the chrome (Compact on the open screen, two rows held as
-    // a book) after the width the observer saw, and on the iPhone Duo the
-    // settled layout came a beat later still. So measure again after a fold,
-    // and once more when it has settled.
-    let settleTimer;
-    const remeasureAfterFold = () => {
-      remeasure();
-      clearTimeout(settleTimer);
-      settleTimer = setTimeout(remeasure, 300);
-    };
-    window.addEventListener(FOLD_CHANGE_EVENT, remeasureAfterFold);
-
-    // Crossing the mobile breakpoint changes which groups the stylesheet hides,
-    // and on iPad that can happen without the toolbar's own width changing.
-    // Legacy WebKit (Safari < 14) ships a MediaQueryList without
-    // addEventListener — only addListener/removeListener — so detect both.
     const breakpoint = window.matchMedia?.('(max-width: 768px)');
     if (breakpoint) {
       if (typeof breakpoint.addEventListener === 'function') {
@@ -772,9 +663,6 @@ const ControlBar = ({ editor, bar, items, hidden, editorMain = null }) => {
     requestAnimationFrame(measure);
     return () => {
       ro.disconnect();
-      window.removeEventListener(PHONE_DEVICE_CHANGE_EVENT, remeasure);
-      window.removeEventListener(FOLD_CHANGE_EVENT, remeasureAfterFold);
-      clearTimeout(settleTimer);
       if (breakpoint) {
         if (typeof breakpoint.removeEventListener === 'function') {
           breakpoint.removeEventListener('change', remeasure);
@@ -785,7 +673,7 @@ const ControlBar = ({ editor, bar, items, hidden, editorMain = null }) => {
       cancelAnimationFrame(rafId);
     };
     // The layout's labels change widths without changing the item list.
-  }, [isTop, hideOrder, toolbarLayout, toolbarMode, foldState.foldable, foldState.size, foldState.fold, docksAvailable, laptopActive]);
+  }, [isTop, hideOrder, toolbarLayout, toolbarMode, docksAvailable]);
 
   // ── One renderer per control. `mode` is the label the writer chose. ──
 
@@ -858,7 +746,7 @@ const ControlBar = ({ editor, bar, items, hidden, editorMain = null }) => {
     <div className="toolbar-group" key="font" style={locked.fontFamily ? { opacity: 0.5, pointerEvents: 'none' } : undefined}>
       {heading(mode, <FaFont />, t('layout.labels.font'))}
       <FontPicker
-        horizontalChoices={isTop && (laptopActive || foldState.fold === 'book')}
+
         value={cursorFont}
         extraFonts={extraFonts}
         onManageFonts={() => useEditorStore.getState().setFontsDialogOpen(true)}
@@ -1148,7 +1036,7 @@ const ControlBar = ({ editor, bar, items, hidden, editorMain = null }) => {
           {plainButton('reports', mode, <FaTable />, t('layout.labels.reports'), t('layout.labels.reports'),
             () => { requestAppCommand('reports'); closeOverflow(inOverflow); })}
         </div>;
-      case 'views': return <ViewsMenu key="views" label={mode} inOverflow={inOverflow} horizontalChoices={isTop && (laptopActive || foldState.fold === 'book')} />;
+      case 'views': return <ViewsMenu key="views" label={mode} inOverflow={inOverflow}  />;
       // The switcher moves the panel docks, which a phone or narrow window does not have.
       case 'layout': return docksAvailable ? <LayoutSwitcher key="layout" label={mode} options={options} /> : null;
       case 'theme': {
@@ -1280,14 +1168,12 @@ const ControlBar = ({ editor, bar, items, hidden, editorMain = null }) => {
     );
   }
 
-  if (toolbarMode === 'hidden' && (focusMode || !foldState.foldable || foldState.size !== 'phone')) return null;
+  if (toolbarMode === 'hidden') return null;
 
   return (
     <div
-      className={`toolbar${laptopPlacement ? ' toolbar--laptop' : ''}${(toolbarMode === 'comfortable' || (foldState.foldable && foldState.size === 'phone' && toolbarMode === 'hidden')) ? ' toolbar-comfortable' : ''}${isInsideAvRow ? ' toolbar-av' : ''}`}
+      className={`toolbar${toolbarMode === 'comfortable' ? ' toolbar-comfortable' : ''}${isInsideAvRow ? ' toolbar-av' : ''}`}
       ref={toolbarRef}
-      data-fold-toolbar={laptopPlacement?.side}
-      style={laptopPlacement && visibleViewport ? { top: laptopPlacement.top, left: visibleViewport.left, width: visibleViewport.width } : undefined}
       role="group" aria-label={t('common:accessibility.formattingControls')}
       onContextMenu={contextMenu.onContextMenu}
     >

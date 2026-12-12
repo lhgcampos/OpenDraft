@@ -1,4 +1,4 @@
-/** Native document operations and browser file pickers. */
+/** Native document operations. */
 import { getDesktop } from '../desktop/bridge.js';
 import {
   guardedExternalSave, externalScreenplay, ExternalSaveCancelled,
@@ -30,7 +30,7 @@ export async function readBinaryPath(path) {
 
 // ── Save ────────────────────────────────────────────────────────────────────
 
-/** Save a file with the native Save As dialog or browser download. */
+/** Save a file with the native Save As dialog. */
 export async function saveFile(
   data,
   defaultFilename,
@@ -39,12 +39,9 @@ export async function saveFile(
 ) {
   const context = {
     operation: 'export', format: fileFormat(defaultFilename),
-    stage: isNativeApp() ? 'dialog' : 'download',
+    stage: 'dialog',
   };
-  return withFileDiagnostics(context, () => {
-    if (isNativeApp()) return saveDesktopFile(data, defaultFilename, filters, options, context);
-    return saveFileBrowser(data, defaultFilename);
-  });
+  return withFileDiagnostics(context, () => saveDesktopFile(data, defaultFilename, filters, options, context));
 }
 
 async function saveDesktopFile(
@@ -82,39 +79,10 @@ async function saveDesktopFile(
   return true;
 }
 
-function saveFileBrowser(
-  data,
-  defaultFilename,
-) {
-  const blob =
-    typeof data === 'string'
-      ? new Blob([data], { type: 'text/plain' })
-      : new Blob([data] );
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = defaultFilename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  // Delay revoke so the browser has time to start the download
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
-  return true;
-}
-
 // ── Open (text) ─────────────────────────────────────────────────────────────
 
-/** Open a text file using the native or browser picker. */
+/** Open a text file using the native picker. */
 export async function openTextFile(
-  filters,
-) {
-  if (isNativeApp()) {
-    return openDesktopTextFile(filters);
-  }
-  return openTextFileBrowser(filters);
-}
-
-async function openDesktopTextFile(
   filters,
 ) {
   const { open } = await import('../desktop/dialogs.js');
@@ -126,33 +94,6 @@ async function openDesktopTextFile(
   const content = await getDesktop().readDocumentText({ path });
   const name = path.split(/[/\\]/).pop() || 'file';
   return { name, content };
-}
-
-function openTextFileBrowser(
-  filters,
-) {
-  return new Promise((resolve) => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    if (filters) {
-      input.accept = filters
-        .flatMap((f) => f.extensions.map((e) => `.${e}`))
-        .join(',');
-    }
-    input.onchange = () => {
-      const file = input.files?.[0];
-      if (!file) {
-        resolve(null);
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = () =>
-        resolve({ name: file.name, content: reader.result  });
-      reader.onerror = () => resolve(null);
-      reader.readAsText(file);
-    };
-    input.click();
-  });
 }
 
 // ── Open (text or binary, chosen by extension) ──────────────────────────────
@@ -176,54 +117,18 @@ export async function openTextOrBinaryFile(
 ) {
   const isBinary = (name) => binaryExtensions.includes(extensionOf(name));
 
-  if (isNativeApp()) {
-    const { open } = await import('../desktop/dialogs.js');
+  const { open } = await import('../desktop/dialogs.js');
 
-    const selected = await open({ multiple: false, filters });
-    if (!selected) return null;
+  const selected = await open({ multiple: false, filters });
+  if (!selected) return null;
 
-    const path = selected ;
-    const name = path.split(/[/\\]/).pop() || 'file';
-    if (isBinary(name)) {
-      return { name, text: null, bytes: await readBinaryPath(path) };
-    }
-    const text = await getDesktop().readDocumentText({ path });
-    return { name, text, bytes: null };
+  const path = selected ;
+  const name = path.split(/[/\\]/).pop() || 'file';
+  if (isBinary(name)) {
+    return { name, text: null, bytes: await readBinaryPath(path) };
   }
-
-  return openTextOrBinaryFileBrowser(filters, isBinary);
-}
-
-function openTextOrBinaryFileBrowser(
-  filters,
-  isBinary,
-) {
-  return new Promise((resolve) => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    if (filters) {
-      input.accept = filters.flatMap((f) => f.extensions.map((e) => `.${e}`)).join(',');
-    }
-    input.onchange = () => {
-      const file = input.files?.[0];
-      if (!file) {
-        resolve(null);
-        return;
-      }
-      const reader = new FileReader();
-      const binary = isBinary(file.name);
-      reader.onload = () =>
-        resolve(
-          binary
-            ? { name: file.name, text: null, bytes: reader.result  }
-            : { name: file.name, text: reader.result , bytes: null },
-        );
-      reader.onerror = () => resolve(null);
-      if (binary) reader.readAsArrayBuffer(file);
-      else reader.readAsText(file);
-    };
-    input.click();
-  });
+  const text = await getDesktop().readDocumentText({ path });
+  return { name, text, bytes: null };
 }
 
 // ── Open (several screenplay files) ─────────────────────────────────────────
@@ -231,19 +136,6 @@ function openTextOrBinaryFileBrowser(
 
 /** Hidden files and folders a folder carries (.DS_Store, .git, ~$ lock files) are not the writer's. */
 export const isHiddenName = (name) => name.startsWith('.') || name.startsWith('~$');
-
-/**
- * Of the files a browser's folder pick returns (every subfolder, with paths
- * like "Season/Pilot.fdx"), the ones directly in the folder, not hidden.
- */
-export function topLevelFolderFiles(files) {
-  return files
-    .filter((file) => {
-      const parts = (file.webkitRelativePath || file.name).split('/');
-      return parts.length <= 2 && !parts.some(isHiddenName);
-    })
-    .sort((a, b) => a.name.localeCompare(b.name));
-}
 
 /** Read each file on its own, so one that cannot be read is listed as failed rather than losing the rest. */
 async function readPicked(
@@ -269,45 +161,28 @@ async function readPicked(
 export async function pickImportFiles(extensions, folder) {
   const wanted = (name) => extensions.includes(extensionOf(name));
 
-  if (isNativeApp()) {
-    const { open } = await import('../desktop/dialogs.js');
-      let paths;
-    if (folder) {
-      const dir = await open({ directory: true, multiple: false });
-      if (typeof dir !== 'string') return [];
-      const entries = await withTimeout(
-        getDesktop().listDocumentDirectory({ path: dir, extension: null }),
-        FILE_TIMEOUT_MS, timedOutMessage(dir),
-      );
-      paths = entries.filter((e) => !e.is_dir && !isHiddenName(e.name)).map((e) => e.path).sort();
-    } else {
-      const selected = await open({ multiple: true, filters: [{ name: 'Screenplay', extensions }] });
-      if (!selected) return [];
-      paths = Array.isArray(selected) ? selected : [selected ];
-    }
-    const out = [];
-    for (const path of paths) {
-      const name = path.split(/[/\\]/).pop() || 'file';
-      out.push(await readPicked(name, wanted(name), () =>
-        withTimeout(readBinaryPath(path), FILE_TIMEOUT_MS, timedOutMessage(name))));
-    }
-    return out;
+  const { open } = await import('../desktop/dialogs.js');
+  let paths;
+  if (folder) {
+    const dir = await open({ directory: true, multiple: false });
+    if (typeof dir !== 'string') return [];
+    const entries = await withTimeout(
+      getDesktop().listDocumentDirectory({ path: dir, extension: null }),
+      FILE_TIMEOUT_MS, timedOutMessage(dir),
+    );
+    paths = entries.filter((e) => !e.is_dir && !isHiddenName(e.name)).map((e) => e.path).sort();
+  } else {
+    const selected = await open({ multiple: true, filters: [{ name: 'Screenplay', extensions }] });
+    if (!selected) return [];
+    paths = Array.isArray(selected) ? selected : [selected ];
   }
-
-  return new Promise((resolve) => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.multiple = true;
-    if (folder) input.webkitdirectory = true;
-    else input.accept = extensions.map((e) => `.${e}`).join(',');
-    input.addEventListener('cancel', () => resolve([]));
-    input.onchange = async () => {
-      const all = Array.from(input.files || []);
-      const files = folder ? topLevelFolderFiles(all) : all.filter((file) => !isHiddenName(file.name));
-      resolve(await Promise.all(files.map((file) => readPicked(file.name, wanted(file.name), () => file.arrayBuffer()))));
-    };
-    input.click();
-  });
+  const out = [];
+  for (const path of paths) {
+    const name = path.split(/[/\\]/).pop() || 'file';
+    out.push(await readPicked(name, wanted(name), () =>
+      withTimeout(readBinaryPath(path), FILE_TIMEOUT_MS, timedOutMessage(name))));
+  }
+  return out;
 }
 
 // ── Open (font files) ───────────────────────────────────────────────────────
@@ -318,44 +193,19 @@ export const FONT_FILE_EXTENSIONS = ['ttf', 'otf', 'ttc', 'woff', 'woff2'];
 
 /** Pick one or more font files to install. */
 export async function pickFontFiles() {
-  if (isNativeApp()) {
-    const { open } = await import('../desktop/dialogs.js');
-    const selected = await open({
-      multiple: true,
-      filters: [{ name: 'Fonts', extensions: FONT_FILE_EXTENSIONS }],
-    });
-    if (!selected) return [];
-    const paths = Array.isArray(selected) ? selected : [selected ];
-    const out = [];
-    for (const path of paths) {
-      const name = path.split(/[/\\]/).pop() || 'font';
-      out.push({ name, bytes: await readBinaryPath(path) });
-    }
-    return out;
-  }
-
-  return pickFontFilesBrowser();
-}
-
-function pickFontFilesBrowser() {
-  return new Promise((resolve) => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.multiple = true;
-    input.accept = FONT_FILE_EXTENSIONS.map((e) => `.${e}`).join(',');
-    input.onchange = async () => {
-      const files = Array.from(input.files || []);
-      try {
-        resolve(await Promise.all(files.map(async (file) => ({
-          name: file.name,
-          bytes: await file.arrayBuffer(),
-        }))));
-      } catch {
-        resolve([]);
-      }
-    };
-    input.click();
+  const { open } = await import('../desktop/dialogs.js');
+  const selected = await open({
+    multiple: true,
+    filters: [{ name: 'Fonts', extensions: FONT_FILE_EXTENSIONS }],
   });
+  if (!selected) return [];
+  const paths = Array.isArray(selected) ? selected : [selected ];
+  const out = [];
+  for (const path of paths) {
+    const name = path.split(/[/\\]/).pop() || 'font';
+    out.push({ name, bytes: await readBinaryPath(path) });
+  }
+  return out;
 }
 
 // ── Open in place ───────────────────────────────────────────────────────────
@@ -401,18 +251,15 @@ export async function openDocumentInPlace(
 
 /** The picker, per platform. Returns null when the writer cancelled. */
 async function pickInPlaceDocument() {
-  if (isNativeApp()) {
-    // Desktop: the path is the handle, and the native dialog can filter by
-    // extension properly, so an unsupported file is hard to pick in the first
-    // place — the check still runs, for a path typed by hand.
-    const { open } = await import('../desktop/dialogs.js');
-    const selected = await open({ multiple: false, filters: SCREENPLAY_IN_PLACE_FILTERS });
-    if (!selected) return null;
-    const path = selected ;
-    return { name: path.split(/[/\\]/).pop() || 'Untitled', bookmark: path };
-  }
+  // Desktop: the path is the handle, and the native dialog can filter by
+  // extension properly, so an unsupported file is hard to pick in the first
+  // place — the check still runs, for a path typed by hand.
+  const { open } = await import('../desktop/dialogs.js');
+  const selected = await open({ multiple: false, filters: SCREENPLAY_IN_PLACE_FILTERS });
+  if (!selected) return null;
+  const path = selected ;
+  return { name: path.split(/[/\\]/).pop() || 'Untitled', bookmark: path };
 
-  throw new Error(t('messages:file.openBrowser'));
 }
 
 /** Read a picked file, as bytes for the archive formats and text otherwise. */
@@ -448,7 +295,6 @@ export async function saveDocumentInPlace(
 
  = {},
 ) {
-  if (!isNativeApp()) throw new Error(t('messages:file.saveBrowser'));
 
   const native = getDesktop();
   const name = options.name ?? bookmark;
@@ -504,20 +350,8 @@ async function holdsOwnLastWrite(bookmark) {
 
 // ── Open (binary) ───────────────────────────────────────────────────────────
 
-/** Open a binary file using the native or browser picker. */
+/** Open a binary file using the native picker. */
 export async function openBinaryFile(
-  filters,
-) {
-  if (isNativeApp()) {
-    return openDesktopBinaryFile(filters);
-  }
-  return openBinaryFileBrowser(filters);
-}
-
-/** Exposed as pickFile by the plugin host. */
-export const openFileBytes = openBinaryFile;
-
-async function openDesktopBinaryFile(
   filters,
 ) {
   const { open } = await import('../desktop/dialogs.js');
@@ -530,68 +364,5 @@ async function openDesktopBinaryFile(
   return { name, content: await readBinaryPath(path) };
 }
 
-/** How long after the page gets focus back a picker with no file counts as
- *  cancelled, on engines without the input's `cancel` event. `change` can land
- *  a little after `focus`, so this must not be zero. */
-export const PICKER_CANCEL_GRACE_MS = 1000;
-
-/**
- * The web (and iOS web view) file input, read as bytes.
- *
- * Settles exactly once: with the file, with null when the writer closes the
- * picker without choosing (the input's `cancel` event, or the page getting
- * focus back with no file on engines that lack it), or by rejecting when the
- * chosen file cannot be read. Without the cancel handling, a caller waiting on
- * this — a plugin's spinner, say — waited forever.
- */
-function openBinaryFileBrowser(
-  filters,
-) {
-  return new Promise((resolve, reject) => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    if (filters) {
-      input.accept = filters
-        .flatMap((f) => f.extensions.map((e) => `.${e}`))
-        .join(',');
-    }
-    let settled = false;
-    let focusTimer;
-    const hasCancelEvent = 'oncancel' in input;
-    const onFocus = () => {
-      clearTimeout(focusTimer);
-      focusTimer = setTimeout(() => {
-        if (!input.files?.length) settle(() => resolve(null));
-      }, PICKER_CANCEL_GRACE_MS);
-    };
-    const settle = (done) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(focusTimer);
-      window.removeEventListener('focus', onFocus);
-      done();
-    };
-    input.addEventListener('cancel', () => settle(() => resolve(null)));
-    if (!hasCancelEvent) window.addEventListener('focus', onFocus);
-    input.onchange = () => {
-      const file = input.files?.[0];
-      if (!file) {
-        settle(() => resolve(null));
-        return;
-      }
-      // Chosen: from here only the read decides, so a late focus timer must
-      // not report a cancel while a large file is still loading.
-      clearTimeout(focusTimer);
-      window.removeEventListener('focus', onFocus);
-      const reader = new FileReader();
-      reader.onload = () =>
-        settle(() => resolve({ name: file.name, content: reader.result  }));
-      reader.onerror = () => {
-        console.error('[fileOps] could not read the chosen file:', file.name, reader.error);
-        settle(() => reject(reader.error ?? new Error(`Could not read ${file.name}`)));
-      };
-      reader.readAsArrayBuffer(file);
-    };
-    input.click();
-  });
-}
+/** Exposed as pickFile by the plugin host. */
+export const openFileBytes = openBinaryFile;

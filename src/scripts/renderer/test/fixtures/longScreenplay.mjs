@@ -1,4 +1,4 @@
-/** Synthetic, deterministic content shared by browser checks and the typing profiler. */
+/** Synthetic, deterministic content for the desktop editor tests. */
 const LOREM = 'The room is quiet except for the hum of the refrigerator and the slow tick of a clock nobody has bothered to reset since the power went out. Rain taps the glass.';
 const LINE = 'I told you this was going to happen. I told you and you smiled at me like I was making it up, like it was a story I tell at parties.';
 const NAMES = ['MARGARET', 'DEV', 'OFFICER KANE', 'LUCY', 'THE STRANGER', 'HOLLIS'];

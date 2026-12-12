@@ -1,5 +1,8 @@
 # Foldable support: design document and spec
 
+Historical reference. OD-002C retired the mobile runtime and its browser harness.
+
+
 Status: **design/acceptance checklist; browser implementation partly merged.** Written November 2026.
 See [implementation and validation status](foldable-implementation-status.md) for
 merged work and remaining native/dependency work.

@@ -3,9 +3,8 @@ import { bundledAssetUrl } from '../buildEnvironment.js';
 /**
  * Offline user manual.
  *
- * The desktop package contains the manual under user-manual/. In a browser
- * the viewer downloads the same content on demand. Each host indexes its copy
- * in IndexedDB for search and offline reading.
+ * The desktop app contains the manual under user-manual/. The viewer indexes
+ * the bundled copy in IndexedDB for search and offline reading.
  *
  * What gets stored: each page's sanitised content HTML, its plain text (for
  * search), every screenshot it references, and the manual's own stylesheet —
@@ -17,17 +16,7 @@ import { bundledAssetUrl } from '../buildEnvironment.js';
  */
 
 import DOMPurify from 'dompurify';
-import { getOS, hidesOtherMobilePlatforms, isNativeMobile } from './platform.js';
-import { onlineServicesEnabled } from './onlinePolicy.js';
-
-const REPO = 'Proteus-Technologies-Private-Limited/OpenDraft';
-const BRANCH = 'main';
-/** raw.githubusercontent serves the manual source with permissive CORS. */
-const RAW_BASE = `https://raw.githubusercontent.com/${REPO}/${BRANCH}/`;
-
-function manualUrl(path) {
-  return onlineServicesEnabled() ? RAW_BASE + path : bundledAssetUrl(path);
-}
+import { hidesOtherMobilePlatforms } from './platform.js';
 
 /** The published manual, for the "open in browser" escape hatch. */
 export const MANUAL_WEB_URL =
@@ -212,7 +201,7 @@ async function fetchBlob(url, what) {
  * keeps both.
  */
 export function dropOtherPlatformText(root) {
-  const hidden = hidesOtherMobilePlatforms() ? 'android' : isNativeMobile() && getOS() === 'android' ? 'apple' : null;
+  const hidden = hidesOtherMobilePlatforms() ? 'android' : null;
   if (!hidden) return;
   root.querySelectorAll(`[data-platform="${hidden}"]`).forEach((el) => el.remove());
 }
@@ -296,7 +285,7 @@ export async function getManualStylesheet() {
 /** Fetch the page list from the host's manual. Falls back to the built-in list. */
 export async function fetchManifest() {
   try {
-    const raw = await fetchText(manualUrl('user-manual/manifest.json'), 'the manual index');
+    const raw = await fetchText(bundledAssetUrl('user-manual/manifest.json'), 'the manual index');
     const parsed = JSON.parse(raw) ;
     if (Array.isArray(parsed?.pages) && parsed.pages.length > 0) return parsed;
     throw new Error('empty manifest');
@@ -309,7 +298,6 @@ let bundledInstall;
 
 /** Index the bundled manual once per release and share concurrent opens. */
 export function prepareManual() {
-  if (onlineServicesEnabled()) return getManualStatus();
   bundledInstall ??= (async () => {
     const status = await getManualStatus();
     const manifest = await fetchManifest();
@@ -378,7 +366,7 @@ export async function downloadManual(
   for (let i = 0; i < manifest.pages.length; i++) {
     const page = manifest.pages[i];
     onProgress?.({ done: i, total, label: page.title });
-    const raw = await fetchText(manualUrl(`user-manual/${page.slug}`), `"${page.title}"`);
+    const raw = await fetchText(bundledAssetUrl(`user-manual/${page.slug}`), `"${page.title}"`);
     const { html, text } = extractPage(raw, images);
     if (!html) throw new Error(`"${page.title}" arrived empty — the manual may have moved.`);
     pages.push({ ...page, html, text });
@@ -391,7 +379,7 @@ export async function downloadManual(
     const path = imagePaths[i];
     onProgress?.({ done: total, total, label: `Images (${i + 1} of ${imagePaths.length})` });
     try {
-      const blob = await fetchBlob(manualUrl(path), path);
+      const blob = await fetchBlob(bundledAssetUrl(path), path);
       stored.push({ path, blob });
       bytes += blob.size;
     } catch {
@@ -404,7 +392,7 @@ export async function downloadManual(
   let css = '';
   try {
     onProgress?.({ done: total, total, label: 'Stylesheet' });
-    css = adaptStylesheet(await fetchText(manualUrl('user-manual/style.css'), 'the manual stylesheet'));
+    css = adaptStylesheet(await fetchText(bundledAssetUrl('user-manual/style.css'), 'the manual stylesheet'));
     bytes += css.length;
   } catch {
     // fall through with no stylesheet
@@ -439,27 +427,6 @@ export async function downloadManual(
     imageCount: meta.imageCount,
     bytes: meta.bytes,
   };
-}
-
-export async function removeManual() {
-  await idbClear([PAGE_STORE, IMAGE_STORE, META_STORE]);
-}
-
-/**
- * Is a newer manual published than the one cached? Needs the network; returns
- * false when offline, so being offline never nags the user to update.
- */
-export async function isUpdateAvailable() {
-  if (!onlineServicesEnabled()) return false;
-  const status = await getManualStatus();
-  if (!status.installed || !status.version || status.version === 'fallback') return false;
-  try {
-    const raw = await fetchText(manualUrl('user-manual/manifest.json'), 'the manual index');
-    const remote = JSON.parse(raw) ;
-    return !!remote?.version && remote.version !== status.version;
-  } catch {
-    return false;
-  }
 }
 
 /** Search the cached text. Ranked by title match first, then by hit count. */

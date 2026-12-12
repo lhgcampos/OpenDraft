@@ -13,9 +13,7 @@ import { DEFAULT_SCRIPT_PROFILE, normalizeScriptProfile, } from '../utils/script
 import { DEFAULT_REVISION_COLOR, DEFAULT_REVISION_SETTINGS, nextRevisionColor, } from '../editor/revisionColors.js';
 import { spellChecker, PROJECT_DICT_TARGET } from '../editor/spellchecker.js';
 import { findLanguage, urlsFor } from '../editor/languageCatalog.js';
-import { isPhoneDevice } from '../utils/phoneDevice.js';
 import { DOCK_LAYOUT_MAX_COMPACT } from '../hooks/useWorkspaceDocks.js';
-import { currentPostureKey, currentZoomLayout, postureChoices, migratePosturePreferences, savePostureChoice, } from '../utils/posturePreferences.js';
 import {
   NOTE_NUMBER_FORMATS,
 
@@ -111,10 +109,7 @@ function defaultToolbarMode() {
  */
 
 
-function defaultViewLayout() {
-  return isPhoneDevice() ? 'phone' : 'page';
-}
-const initialViewLayout = _vs.viewLayout ?? defaultViewLayout();
+const initialViewLayout = _vs.viewLayout ?? 'page';
 
 // ── Custom dictionary library (named global word lists) ──
 const DICTS_KEY = 'opendraft:dictionaries';
@@ -585,10 +580,7 @@ export const useEditorStore = create()(skipUnchanged((set, get) => ({
     saveViewState({ navigatorHeadingFont: font });
     set({ navigatorHeadingFont: font });
   },
-  navigatorOpen: _vs.navigatorOpen ?? (
-    !(typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0) &&
-    !(typeof window !== 'undefined' && window.matchMedia?.(DOCK_LAYOUT_MAX_COMPACT).matches)
-  ),
+  navigatorOpen: _vs.navigatorOpen ?? !(typeof window !== 'undefined' && window.matchMedia?.(DOCK_LAYOUT_MAX_COMPACT).matches),
   toggleNavigator: () => set((s) => {
     const v = !s.navigatorOpen;
     saveViewState({ navigatorOpen: v });
@@ -1097,48 +1089,25 @@ export const useEditorStore = create()(skipUnchanged((set, get) => ({
   tagPanelTarget: null,
   setTagPanelTarget: (target) => set({ tagPanelTarget: target }),
 
-  zoomLayout: currentZoomLayout(initialViewLayout),
-  zoomLevel: savedZoom(_vs, currentZoomLayout(initialViewLayout)),
+  zoomLayout: initialViewLayout,
+  zoomLevel: savedZoom(_vs, initialViewLayout),
   setZoomLevel: (level) => {
     const clamped = Math.min(300, Math.max(50, level));
-    const zoomLayout = currentZoomLayout(get().viewLayout);
+    const zoomLayout = get().viewLayout;
     set({ zoomLevel: clamped, zoomLayout });
     saveViewState(zoomLayout === 'phone' ? { phoneZoomLevel: clamped } : zoomLayout === 'speed' ? { speedZoomLevel: clamped } : { zoomLevel: clamped });
   },
   viewLayout: initialViewLayout,
   setViewLayout: (layout) => {
-    const key = currentPostureKey();
-    if (key) saveViewState({ byPosture: savePostureChoice(loadViewState(), key, { viewLayout: layout }) });
     if (layout === get().viewLayout) return;
     // Each layout comes back at its own zoom: 100% in the phone view is
     // full-size text, while the same number in the page view is a whole
     // sheet the phone has to scroll sideways across.
     const saved = loadViewState();
-    const zoomLayout = currentZoomLayout(layout);
+    const zoomLayout = layout;
     const zoom = savedZoom(saved, zoomLayout);
     set({ viewLayout: layout, zoomLevel: zoom, zoomLayout });
-    if (!key) saveViewState({ viewLayout: layout });
-  },
-  followDevice: (isPhone) => {
-    if (currentPostureKey()) return;
-    const saved = loadViewState();
-    if (saved.viewLayout) return; // the writer's own choice outranks the device
-    const layout = isPhone ? 'phone' : 'page';
-    if (layout === get().viewLayout) return;
-    // Not saved: it is still the device's default, and should keep following it.
-    const zoomLayout = currentZoomLayout(layout);
-    const zoom = savedZoom(saved, zoomLayout);
-    set({ viewLayout: layout, zoomLevel: zoom, zoomLayout });
-  },
-  followFoldPosture: () => {
-    const key = currentPostureKey();
-    if (!key) return;
-    const saved = loadViewState();
-    if (!saved.byPosture) saveViewState({ byPosture: migratePosturePreferences(saved) });
-    const choices = postureChoices(saved, key);
-    const zoomLayout = currentZoomLayout(choices.viewLayout);
-    const zoom = savedZoom(saved, zoomLayout);
-    set({ ...choices, zoomLayout, ...(zoomLayout !== get().zoomLayout ? { zoomLevel: zoom } : {}) });
+    saveViewState({ viewLayout: layout });
   },
   zoomPanelOpen: false,
   setZoomPanelOpen: (open) => set({ zoomPanelOpen: open }),
@@ -1164,10 +1133,7 @@ export const useEditorStore = create()(skipUnchanged((set, get) => ({
   toolbarMode: (_vs.toolbarMode ) ?? defaultToolbarMode(),
   setToolbarMode: (mode) => {
     set({ toolbarMode: mode });
-    const key = currentPostureKey();
-    saveViewState(key
-      ? { byPosture: savePostureChoice(loadViewState(), key, { toolbarMode: mode }) }
-      : { toolbarMode: mode });
+    saveViewState({ toolbarMode: mode });
   },
   toolbarLayout: normaliseToolbarLayout(_vs.toolbarLayout, _vs.toolbarItems),
   setToolbarLayout: (layout) => {

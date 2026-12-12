@@ -448,19 +448,16 @@ describe('choosing which CJK family a document is written in', () => {
   });
 });
 
-describe('fetching a face that is not in the bundle', () => {
-  it('fetches the chosen CJK family and nothing else', async () => {
+describe('a face that is not in the bundle', () => {
+  it('reports an unavailable CJK family without fetching it', async () => {
     const requested = stubFontFetch();
-    const pdf = fakePdf();
-
-    await embedUnicodeFonts(
-      pdf ,
+    const result = await embedUnicodeFonts(
+      fakePdf(),
       new Map([[CJK_FONT_ID, { styles: new Set(['normal']), variant: 'JP' }]]),
       FD_CHAR_WIDTH_PT,
     );
-
-    expect(requested.length).toBe(1);
-    expect(requested[0]).toContain('notosansjp');
+    expect(requested).toEqual([]);
+    expect(result.missing).toEqual(['Japanese']);
   });
 
   it('names the family, not the face, when the download fails', async () => {
@@ -475,35 +472,6 @@ describe('fetching a face that is not in the bundle', () => {
 
     // "Korean" is what the writer can act on; the file name is not.
     expect(fallbacks.missing).toEqual(['Korean']);
-  });
-
-  it('reports progress for a remote face, so a long download is not a hang', async () => {
-    const bytes = new Uint8Array([1, 2, 3, 4, 5, 6]);
-    setBrowserGlobal('fetch', spies.fn(async () => ({
-      ok: true,
-      headers: { get: () => String(bytes.length) },
-      arrayBuffer: async () => bytes.buffer,
-      body: {
-        getReader: () => {
-          let sent = false;
-          return {
-            read: async () => (sent
-              ? { done: true, value: undefined }
-              : ((sent = true), { done: false, value: bytes })),
-          };
-        },
-      },
-    })));
-
-    const seen = [];
-    await embedUnicodeFonts(
-      fakePdf() ,
-      new Map([[CJK_FONT_ID, { styles: new Set(['normal']), variant: 'SC' }]]),
-      FD_CHAR_WIDTH_PT,
-      { onProgress: (progress) => seen.push(progress) },
-    );
-
-    expect(seen).toEqual([{ label: 'Chinese', loaded: 6, total: 6 }]);
   });
 
   it('says nothing about a bundled face, which is read too fast to report', async () => {
@@ -575,7 +543,7 @@ describe('the new bundled scripts reach their own face', () => {
   });
 });
 
-describe('keeping a fetched font between sessions', () => {
+describe('reusing font bytes between sessions', () => {
   /** A Cache API that records what was put in it and can serve it back. */
   function stubCaches() {
     const store = new Map();
@@ -606,29 +574,26 @@ describe('keeping a fetched font between sessions', () => {
     return requested;
   }
 
-  it('stores what it fetched, so the next machine-wide export does not re-download', async () => {
+  it('puts a bundled font in the cache for the next export', async () => {
     const store = stubCaches();
     stubFreshFetch(new Uint8Array([0x00, 0x01, 0x00, 0x00]));
 
     await embedUnicodeFonts(
       fakePdf() ,
-      new Map([[CJK_FONT_ID, { styles: new Set(['normal']), variant: 'TC' }]]),
+      asked(['NotoSansTamil', ['normal']]),
       FD_CHAR_WIDTH_PT,
     );
 
-    // 5-10 MB is not a download to make twice.
-    expect([...store.keys()].some((url) => url.includes('notosanstc'))).toBe(true);
+    expect([...store.keys()].some((url) => url.includes('NotoSansTamil'))).toBe(true);
   });
 
   it('carries on exporting when the cache refuses to open', async () => {
-    // A private window, or site data blocked. The fetch is then the only copy,
-    // which is what this did before there was a cache at all.
     setBrowserGlobal('caches', { open: async () => { throw new Error('denied'); } });
     const requested = stubFreshFetch(new Uint8Array([0x00, 0x01, 0x00, 0x00]));
 
     const fallbacks = await embedUnicodeFonts(
       fakePdf() ,
-      new Map([[CJK_FONT_ID, { styles: new Set(['bold']), variant: 'JP' }]]),
+      asked([DEVANAGARI_FONT_ID, ['bold']]),
       FD_CHAR_WIDTH_PT,
     );
 
@@ -648,7 +613,7 @@ describe('keeping a fetched font between sessions', () => {
 
     const fallbacks = await embedUnicodeFonts(
       fakePdf() ,
-      new Map([[CJK_FONT_ID, { styles: new Set(['normal']), variant: 'KR' }]]),
+      asked([DEVANAGARI_FONT_ID, ['normal']]),
       FD_CHAR_WIDTH_PT,
     );
 
@@ -656,15 +621,7 @@ describe('keeping a fetched font between sessions', () => {
   });
 });
 
-describe('every CJK family is actually reachable', () => {
-  // Traditional Chinese had a URL and no variant to select it, so a TC script
-  // quietly fetched the Simplified face instead — a fallback that worked well
-  // enough to hide the hole. Asking for each family by name is what would have
-  // caught it.
-  //
-  // The module is re-imported per case because it keeps every font it has
-  // fetched, deliberately and for the whole session: asking twice in one file
-  // would be served from that map and reach no URL at all.
+describe('cached CJK families', () => {
   for (const row of [
     ['SC', 'notosanssc'],
     ['TC', 'notosanstc'],
@@ -672,11 +629,18 @@ describe('every CJK family is actually reachable', () => {
     ['KR', 'notosanskr'],
   ]) {
   const values = Array.isArray(row) ? row : [row];
-  const title = ('fetches the %s family when it is the one asked for').replace(/\$(\w+)/g, (_, key) => String(row[key]));
+  const title = ('looks up the selected %s family in the offline cache').replace(/\$(\w+)/g, (_, key) => String(row[key]));
   const count = title.match(/%(?!%)[sdifjoOc]/g)?.length || 0;
   it(formatTestName(title, ...values.slice(0, count)), () => (async (variant, file) => {
     testRun++;
     const requested = stubFontFetch();
+    const lookedUp = [];
+    setBrowserGlobal('caches', { open: async () => ({
+      match: async url => {
+        lookedUp.push(url);
+        return { arrayBuffer: async () => new Uint8Array([0, 1, 0, 0]).buffer };
+      },
+    }) });
     const fresh = await import(`./pdfUnicodeFont.js?test-run=${testRun}`);
 
     await fresh.embedUnicodeFonts(
@@ -685,7 +649,8 @@ describe('every CJK family is actually reachable', () => {
       FD_CHAR_WIDTH_PT,
     );
 
-    expect(requested.join(' ')).toContain(file);
+    expect(lookedUp.join(' ')).toContain(file);
+    expect(requested).toEqual([]);
   })(...values));
 };
 

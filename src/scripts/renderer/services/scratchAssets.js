@@ -31,7 +31,6 @@
  */
 
 import { uuid } from '../utils/uuid.js';
-import { isNativeApp } from './platform.js';
 import { extensionForMime } from '../utils/scratchRefs.js';
 import {
 
@@ -45,9 +44,6 @@ import {
 
 const INDEX_KEY = 'opendraft:scratch-assets:index';
 const ROOT_DIR = 'scratch-assets';
-const IDB_NAME = 'opendraft-scratch';
-const IDB_STORE = 'blobs';
-const IDB_VERSION = 1;
 
 /**
  * Where the bytes actually go. Injected rather than branched inline so the
@@ -90,7 +86,7 @@ function saveIndex(index) {
   }
 }
 
-// ── Tauri backend ────────────────────────────────────────────────────────────
+// ── Electron backend ────────────────────────────────────────────────────────────
 
 async function createDesktopBackend() {
   try {
@@ -147,80 +143,6 @@ async function createDesktopBackend() {
   }
 }
 
-// ── IndexedDB backend (web) ──────────────────────────────────────────────────
-
-function openDb() {
-  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
-  return new Promise((resolve) => {
-    try {
-      const req = indexedDB.open(IDB_NAME, IDB_VERSION);
-      req.onupgradeneeded = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains(IDB_STORE)) {
-          db.createObjectStore(IDB_STORE, { keyPath: 'filename' });
-        }
-      };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  });
-}
-
-function createIdbBackend() {
-  return {
-    async write(filename, bytes) {
-      const db = await openDb();
-      if (!db) throw new Error('IndexedDB is unavailable');
-      await new Promise((resolve, reject) => {
-        try {
-          const tx = db.transaction(IDB_STORE, 'readwrite');
-          tx.objectStore(IDB_STORE).put({ filename, bytes });
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error ?? new Error('IndexedDB write failed'));
-          tx.onabort = () => reject(tx.error ?? new Error('IndexedDB write aborted'));
-        } catch (err) {
-          reject(err);
-        }
-      });
-    },
-    async read(filename) {
-      const db = await openDb();
-      if (!db) return null;
-      return new Promise((resolve) => {
-        try {
-          const tx = db.transaction(IDB_STORE, 'readonly');
-          const req = tx.objectStore(IDB_STORE).get(filename);
-          req.onsuccess = () => {
-            const row = req.result ;
-            resolve(row?.bytes ? new Uint8Array(row.bytes) : null);
-          };
-          req.onerror = () => resolve(null);
-        } catch {
-          resolve(null);
-        }
-      });
-    },
-    async remove(filename) {
-      const db = await openDb();
-      if (!db) return;
-      await new Promise((resolve) => {
-        try {
-          const tx = db.transaction(IDB_STORE, 'readwrite');
-          tx.objectStore(IDB_STORE).delete(filename);
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => resolve();
-        } catch {
-          resolve();
-        }
-      });
-    },
-    // No synchronous URL on the web; callers fall through to an object URL.
-    syncUrl: () => null,
-  };
-}
-
 // ── Lifecycle ────────────────────────────────────────────────────────────────
 
 /**
@@ -230,7 +152,7 @@ function createIdbBackend() {
 export async function initScratchAssets() {
   if (initialized) return;
   try {
-    backend = isNativeApp() ? await createDesktopBackend() : createIdbBackend();
+    backend = await createDesktopBackend();
   } catch (err) {
     console.warn('[scratch] could not initialise the scratch store:', err);
     backend = null;
@@ -302,7 +224,7 @@ export function getScratchMeta(id) {
 /**
  * A URL the browser can load right now, or null when only the async path works.
  *
- * Non-null on Tauri once initialised, which is what keeps image rendering
+ * Non-null in Electron once initialised, which is what keeps image rendering
  * synchronous there. Null before init, so callers must treat that as "use the
  * async path" rather than "missing" — that ordering is what removes any race
  * between startup and the first paint of a document full of images.

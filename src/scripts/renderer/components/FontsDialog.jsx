@@ -7,7 +7,6 @@ import {
 
 } from '../services/customFonts.js';
 import { pickFontFiles, FONT_FILE_EXTENSIONS } from '../utils/fileOps.js';
-import { isNativeMobile } from '../services/platform.js';
 import { addNamedFont, canQueryLocalFonts, detectDeviceFonts, requestLocalFonts } from '../utils/deviceFonts.js';
 import { getAllFonts, fontStack } from '../utils/fonts.js';
 
@@ -45,7 +44,6 @@ const FontsDialog = ({ onClose }) => {
   const deviceCount = getAllFonts().filter((f) => f.source === 'device').length;
   // Nothing can be dragged onto an iPad or a phone, so the drop zone does not
   // pretend otherwise there — the button is the whole story on those.
-  const canDrop = !isNativeMobile();
 
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
@@ -189,7 +187,7 @@ const FontsDialog = ({ onClose }) => {
               void addDroppedFiles(e.dataTransfer?.files ?? null);
             }}
           >
-            {canDrop && <p>{t('fonts.dropHere')}</p>}
+            <p>{t('fonts.dropHere')}</p>
             <button
               type="button"
               className="dialog-primary"

@@ -20,7 +20,6 @@ import { useTranslation } from 'react-i18next';
 import { FaExternalLinkAlt, FaWindowRestore } from 'react-icons/fa';
 import { canPopOutPanels, refreshPanelDisplays, usePanelPopoutStore, } from '../stores/panelPopoutStore.js';
 import { useEditorStore } from '../stores/editorStore.js';
-import { isNativeApp } from '../services/platform.js';
 import { isNavigatorPanel, } from '../utils/workspaceLayout.js';
 import { panelIcon, usePanelLabel } from './toolbar/toolbarMeta.jsx';
 import { showToast } from './Toast.jsx';
@@ -46,11 +45,10 @@ export const PanelPopoutButton = ({ panel, className }) => {
 
   const name = panelLabel(panel);
   const here = place.where === 'window' ? place.windowId : null;
-  const openNew = (from, button) => {
-    // Synchronously, inside the click: a browser blocks a window opened later.
+  const openNew = (button) => {
     const title = panelWindowTitle(name, useEditorStore.getState().documentTitle || '');
-    if (!popOut(panel, title, from, originOf(button, here))) {
-      showToast(isNativeApp() ? t('popout.failed') : `${t('popout.failed')} ${t('popout.popupsHint')}`, 'error');
+    if (!popOut(panel, title, originOf(button, here))) {
+      showToast(t('popout.failed'), 'error');
     }
   };
   const choices = [];
@@ -79,8 +77,7 @@ export const PanelPopoutButton = ({ panel, className }) => {
         aria-haspopup={choices.length > 1 ? 'menu' : undefined}
         aria-expanded={choices.length > 1 ? !!menuAnchor : undefined}
         onClick={(event) => {
-          const from = event.currentTarget.ownerDocument.defaultView;
-          if (choices.length === 1) { choices[0].run(from, event.currentTarget); return; }
+          if (choices.length === 1) { choices[0].run(event.currentTarget); return; }
           const button = event.currentTarget;
           setMenuAnchor((open) => (open ? null : button));
         }}
@@ -170,7 +167,7 @@ const PanelPlaceMenu = ({
           data-panel-place={choice.key === 'return' || choice.key === 'new' ? choice.key : 'add'}
           onClick={() => {
             onClose();
-            choice.run(view, anchor);
+            choice.run(anchor);
           }}
         >
           {choice.label}

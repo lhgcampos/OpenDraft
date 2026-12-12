@@ -1,8 +1,8 @@
-import { isNativeMobile, isNativeApp } from './platform.js';
+import { isDesktopApp } from './platform.js';
 
 /** True only in the desktop app, where monitor queries are safe. */
 export function canQueryMonitors() {
-  return isNativeApp() && !isNativeMobile();
+  return isDesktopApp();
 }
 
 /** The displays, in the desktop app; none anywhere else. */

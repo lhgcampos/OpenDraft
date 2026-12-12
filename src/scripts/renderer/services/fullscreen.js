@@ -1,42 +1,9 @@
-/**
- * Full screen for Focus Mode.
- *
- * Desktop app: the window itself (needs `core:window:allow-set-fullscreen`
- * in src-tauri/capabilities). Web: the Fullscreen API. iOS and Android apps
- * are already full screen, so there it does nothing.
- */
-import { isNativeMobile, isNativeApp } from './platform.js';
+import { getCurrentWindow } from '../desktop/window.js';
 
 export async function setAppFullscreen(on) {
-  if (isNativeMobile()) return;
   try {
-    if (isNativeApp()) {
-      const { getCurrentWindow } = await import('../desktop/window.js');
-      await getCurrentWindow().setFullscreen(on);
-      return;
-    }
-    if (typeof document === 'undefined') return;
-    if (on && !document.fullscreenElement && document.documentElement.requestFullscreen) {
-      await document.documentElement.requestFullscreen();
-    } else if (!on && document.fullscreenElement) {
-      await document.exitFullscreen();
-    }
+    await getCurrentWindow().setFullscreen(on);
   } catch (err) {
-    // Refused (no user gesture, an iframe, a browser setting): Focus Mode
-    // still works, just inside the window.
     console.info('[focusMode] full screen unavailable:', err);
   }
-}
-
-/**
- * Calls `onExit` when the browser leaves full screen by itself — the writer
- * pressed Esc, which the Fullscreen API handles before any page sees it.
- * Returns the unsubscribe function. Not used in the desktop app, where
- * nothing but OpenDraft leaves full screen.
- */
-export function onBrowserFullscreenExit(onExit) {
-  if (isNativeApp() || typeof document === 'undefined') return () => {};
-  const handler = () => { if (!document.fullscreenElement) onExit(); };
-  document.addEventListener('fullscreenchange', handler);
-  return () => document.removeEventListener('fullscreenchange', handler);
 }

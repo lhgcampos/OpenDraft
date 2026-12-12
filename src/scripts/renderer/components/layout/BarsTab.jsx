@@ -36,7 +36,6 @@ import {
 } from '../../utils/toolbarLayout.js';
 import { layoutPanels, WORKSPACE_PRESET_IDS } from '../../utils/workspaceLayout.js';
 import { useToolbarItemMeta } from '../toolbar/toolbarMeta.jsx';
-import { usePhoneScreen } from '../../hooks/usePhoneScreen.js';
 import { layoutCollision, useLayoutAnnouncements, useLayoutSensors } from './dndConfig.js';
 import DropZone from './DropZone.jsx';
 import LayoutRadioGroup from './LayoutRadioGroup.jsx';
@@ -70,10 +69,7 @@ function BarRow({ id, bar, state, selected, onSelect, onChange }
   const { t } = useTranslation('toolbar');
   const meta = useToolbarItemMeta()(id);
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: `item:${id}` });
-  const phone = usePhoneScreen();
-  const chosen = effectiveLabel(id, bar, state);
-  // What the bar shows here: a phone's toolbar shows icons whatever is chosen.
-  const mode = bar === 'top' && phone && (chosen === 'text' || chosen === 'both') ? 'icon' : chosen;
+  const mode = effectiveLabel(id, bar, state);
   const def = toolbarItemDefinition(id);
   const extra = def?.kind === 'zoom'
     ? ` · ${t(`layout.toolbarTab.zoom${({ buttons: 'Buttons', slider: 'Slider', both: 'Both' } )[effectiveZoomStyle(bar, state.options[id])]}`)}`
@@ -145,9 +141,6 @@ const BarsTab = ({ state, setState }) => {
   const [selected, setSelected] = useState('zoom');
   const [dragging, setDragging] = useState(null);
   const [naming, setNaming] = useState(null);
-  // A phone's toolbar shows icons whatever is chosen (Toolbar.tsx), so its
-  // label choices are not offered there.
-  const phone = usePhoneScreen();
   const sideName = useCallback((side) => (
     side === 'start' ? t('layout.toolbarTab.startSide') : side === 'center' ? t('layout.toolbarTab.centerSide') : t('layout.toolbarTab.endSide')
   ), [t]);
@@ -236,11 +229,7 @@ const BarsTab = ({ state, setState }) => {
 
   const renderPreviewBar = (bar) => {
     const { start, center, end } = splitBySide(state.bars[bar].filter(shown), state.options);
-    const modeOf = (id) => {
-      const mode = effectiveLabel(id, bar, state);
-      return bar === 'top' && phone && (mode === 'text' || mode === 'both') ? 'icon' : mode;
-    };
-    const chip = (id) => <PreviewChip key={id} id={id} mode={modeOf(id)} selected={selected === id} onSelect={() => setSelected(id)} />;
+    const chip = (id) => <PreviewChip key={id} id={id} mode={effectiveLabel(id, bar, state)} selected={selected === id} onSelect={() => setSelected(id)} />;
     return (
       <DropZone id={`bar:${bar}`} className={`bars-preview-bar bars-preview-${bar}`}>
         <span className="bars-preview-tag">{bar === 'top' ? t('layout.toolbarTab.onToolbar') : t('layout.toolbarTab.onFooter')}</span>
@@ -287,10 +276,7 @@ const BarsTab = ({ state, setState }) => {
         </p>
         <p className="layout-muted">{meta.description}</p>
 
-        {def?.kind !== 'status' && bar === 'top' && phone && (
-          <p className="layout-muted">{t('layout.toolbarTab.phoneIconsNote')}</p>
-        )}
-        {def?.kind !== 'status' && !(bar === 'top' && phone) && (
+        {def?.kind !== 'status' && (
         <LayoutRadioGroup as="div" className="layout-field" aria-label={t('layout.toolbarTab.showAs')}>
           <span>{t('layout.toolbarTab.showAs')}</span>
           <button type="button" role="radio" aria-checked={!options.label}
@@ -428,7 +414,7 @@ const BarsTab = ({ state, setState }) => {
             )}
           </div>
           <div className="bars-defaults">
-            {(phone ? ['bottom']  : ['top', 'bottom'] ).map((bar) => (
+            {['top', 'bottom'].map((bar) => (
               <span key={bar} className="bars-default">
                 <span className="layout-muted">{bar === 'top' ? t('layout.toolbarTab.toolbarShows') : t('layout.toolbarTab.footerShows')}</span>
                 <LayoutRadioGroup as="span" className="layout-seg" aria-label={bar === 'top' ? t('layout.toolbarTab.toolbarShows') : t('layout.toolbarTab.footerShows')}>

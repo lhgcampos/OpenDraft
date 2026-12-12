@@ -480,11 +480,8 @@ html.phone .toolbar.toolbar-comfortable .has-labels .toolbar-btn,
 
 /* The strip (StatusBar.tsx fits it). Nothing on it is squeezed or clipped:
    what does not fit goes to the row instead, so menus opening from a control
-   on the strip are not cut off either (the phone and foldable rules clip the
-   status bar; here they need not). */
-.status-bar-wrap > .status-bar,
-html.phone .status-bar-wrap > .status-bar,
-html.fold-book .status-bar-wrap > .status-bar { position: relative; min-width: 0; overflow: visible; }
+   on the strip stay visible. */
+.status-bar-wrap > .status-bar { position: relative; min-width: 0; overflow: visible; }
 /* Air between the start side, the centre and the end side, so a long start
    side never runs into the centre. */
 .status-bar-wrap > .status-bar { column-gap: 16px; }

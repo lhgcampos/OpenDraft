@@ -10,9 +10,7 @@ window.__odBooted = false;
 // Catch fatal JS errors that prevent React from mounting.
 // Shows a visible error overlay instead of a blank screen.
 window.addEventListener('error', function(e) {
-  // Also while runtime plugins load (src/plugins/runtimeLoader.ts): a
-  // broken plugin is logged and skipped, it never stops the app.
-  if (window.__odBooted || window.__odLoadingPlugins) return;
+  if (window.__odBooted) return;
   var d = document.getElementById('_fatal');
   if (!d) {
     d = document.createElement('div');
@@ -24,7 +22,7 @@ window.addEventListener('error', function(e) {
   d.append(document.createTextNode('\n[ERROR] ' + (e.message || e) + '\n  at ' + (e.filename || '?') + ':' + (e.lineno || '?') + '\n'));
 });
 window.addEventListener('unhandledrejection', function(e) {
-  if (window.__odBooted || window.__odLoadingPlugins) return;
+  if (window.__odBooted) return;
   var d = document.getElementById('_fatal');
   if (!d) {
     d = document.createElement('div');
@@ -46,9 +44,9 @@ window._renderTimeout = setTimeout(function() {
       d.style.cssText = 'position:fixed;top:0;right:0;bottom:0;left:0;z-index:99999;background:#1a1a2e;color:#ff9f43;font:14px/1.6 monospace;padding:40px;overflow:auto;white-space:pre-wrap;';
       document.body.appendChild(d);
     }
-    d.append(document.createTextNode('<h2 style="color:#fff;margin-bottom:12px;">OpenDraft: Loading timed out</h2>'));
+    d.append(document.createTextNode('OpenDraft: Loading timed out\n'));
     d.append(document.createTextNode('The app did not render within 8 seconds.\n'));
-    d.append(document.createTextNode('Desktop bridge available: ' + !!window.openDraftDesktop + '\n'));
+    d.append(document.createTextNode('Desktop bridge available: ' + !!window.openDraft + '\n'));
     d.append(document.createTextNode('User agent: ' + navigator.userAgent + '\n'));
     d.append(document.createTextNode('Location: ' + location.href + '\n'));
   }

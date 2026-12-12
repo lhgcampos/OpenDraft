@@ -16,7 +16,6 @@ import { useEffect, useRef } from 'react';
 import { useSettingsStore } from '../stores/settingsStore.js';
 import { useBackupStatusStore, describeBackupError, BACKUP_FAILURE_LIMIT } from '../stores/backupStatusStore.js';
 import { writeSnapshot, backupsSupported } from '../services/backupService.js';
-import { isNativeMobile } from '../services/platform.js';
 import { docHasAnyText } from '../utils/docText.js';
 import { showToast } from '../components/Toast.jsx';
 import { t } from '../i18n/index.js';
@@ -137,26 +136,10 @@ export function useBackupScheduler(opts) {
 
     const id = setInterval(() => void tick(), Math.max(1, intervalMinutes) * 60_000);
 
-    // On phones and tablets the interval is not the whole story: the system
-    // suspends a backgrounded app and can terminate it later without ever
-    // running another timer, so leaving OpenDraft is the last moment a snapshot
-    // can be taken. Desktop windows are left alone — being minimised is not
-    // remotely the same risk, and a snapshot per window switch would be noise.
-    const backupOnLeave = () => {
-      if (document.visibilityState === 'hidden') void tick();
-    };
-    const watchesBackground = isNativeMobile();
-    if (watchesBackground) {
-      document.addEventListener('visibilitychange', backupOnLeave);
-    }
-
     return () => {
       cancelled = true;
       if (retryId) clearTimeout(retryId);
       clearInterval(id);
-      if (watchesBackground) {
-        document.removeEventListener('visibilitychange', backupOnLeave);
-      }
     };
   }, [backupEnabled, backupFolder, intervalMinutes, backupUnsavedDocs, pausedByError, documentOpenSeq]);
 }

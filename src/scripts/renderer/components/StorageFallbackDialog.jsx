@@ -14,7 +14,7 @@ const StorageFallbackDialog = () => {
   const { mode, errorReason, acknowledged, acknowledge } = useStorageStatusStore();
 
   if (acknowledged) return null;
-  if (mode === 'project-files' || mode === 'browser-fixture') return null;
+  if (mode === 'project-files') return null;
 
   const isFile = mode === 'file-fallback';
   const heading = isFile

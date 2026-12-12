@@ -11,7 +11,6 @@ import { useStorageStatusStore } from '../stores/storageStatusStore.js';
 import { isDesktopApp } from './platform.js';
 import { readAppVersion } from './appVersion.js';
 import { getLastFileFailure, formatFileFailure, } from './fileDiagnostics.js';
-import { collectFoldDiagnostics, } from './foldDiagnostics.js';
 export { getAppVersion } from './appVersion.js';
 
 
@@ -76,14 +75,6 @@ export async function collectDiagnostics() {
   }
 
   const oneDriveSuspect = /Windows/i.test(os) && isUnderOneDrive(appDataDir);
-  let display = null;
-  try {
-    display = collectFoldDiagnostics();
-  } catch {
-    // Optional display information must not prevent storage/save diagnostics.
-    // Exception text may contain private data, so do not copy or log it.
-  }
-
   return {
     appVersion: await readAppVersion(),
     os,
@@ -101,7 +92,6 @@ export async function collectDiagnostics() {
       errorReason: e.errorReason,
     })),
     collectedAt: new Date().toISOString(),
-    display,
   };
 }
 
@@ -132,9 +122,6 @@ export function formatReport(r) {
     lines.push(`  - ${c.label}: ${c.mode} (${c.using})${c.errorReason ? ` — ${c.errorReason}` : ''}`);
   }
   lines.push('');
-  if (r.display) {
-    lines.push('Display and posture (browser snapshot):', JSON.stringify(r.display, null, 2), '');
-  }
   lines.push(`User-Agent: ${r.userAgent}`);
   return lines.join('\n');
 }
