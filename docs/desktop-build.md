@@ -34,10 +34,11 @@ A primeira abertura importa projetos, versões e anexos das bibliotecas SQLite l
 ## Validar
 
 ```sh
+npm run check:architecture
 npm test
 npm run build:renderer
 npm run test:desktop
 OPENDRAFT_TEST_APP=/caminho/mac-arm64/OpenDraft.app/Contents/MacOS/OpenDraft npm run test:desktop
 ```
 
-Os testes abrem janelas reais com perfis temporários. Nos fluxos de arquivos, fornecem uma escolha determinística no diálogo do sistema e exercitam os handlers de IPC. O [workflow Electron Desktop](../.github/workflows/electron.yml) executa os testes a partir do código e do aplicativo macOS empacotado.
+Os testes abrem janelas reais com perfis temporários. Nos fluxos de arquivos, fornecem uma escolha determinística no diálogo do sistema e exercitam os handlers de IPC. O [workflow Electron Desktop](../.github/workflows/electron.yml) executa os testes a partir do código em macOS e Windows. Consulte o [backlog](../BACKLOG.md) para os contratos de arquitetura e o resultado de cada entrega.

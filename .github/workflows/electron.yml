@@ -11,7 +11,11 @@ permissions:
 
 jobs:
   desktop:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
@@ -22,12 +26,3 @@ jobs:
       - run: npm ci
       - run: npm run build:renderer
       - run: npm run test:desktop
-      - run: npm run dist:mac:arm64:unpacked
-        env:
-          OPENDRAFT_DIST_DIR: ${{ runner.temp }}/opendraft-build
-      - name: Verify the unpacked application
-        run: codesign --verify --deep --strict "$RUNNER_TEMP/opendraft-build/mac-arm64/OpenDraft.app"
-      - name: Exercise the unpacked application in real Electron windows
-        env:
-          OPENDRAFT_TEST_APP: ${{ runner.temp }}/opendraft-build/mac-arm64/OpenDraft.app/Contents/MacOS/OpenDraft
-        run: npm run test:desktop

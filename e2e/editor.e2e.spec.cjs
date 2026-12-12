@@ -54,20 +54,17 @@ test('local library saves through the keyboard and flushes edits on native close
 
   await editor.press('End');
   await page.keyboard.insertText(' A rowboat answers.');
+  const finalText = 'A lighthouse blinks in the fog. A rowboat answers.';
+  await expect(editor).toContainText(finalText);
   const closed = page.waitForEvent('close');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
   await closed;
   await desktop.stop(app);
 
   const reopened = await desktop.launch();
-  const reopenedEditor = writingSurface(reopened.page);
-  try {
-    await expect(reopenedEditor).toContainText('A lighthouse blinks in the fog. A rowboat answers.', { timeout: 6_000 });
-  } catch {
-    await menu(reopened.page, 'File', 'Open Script…');
-    await reopened.page.getByText('Beacon', { exact: true }).first().dblclick();
-    await expect(reopenedEditor).toContainText('A lighthouse blinks in the fog. A rowboat answers.');
-  }
+  await menu(reopened.page, 'File', 'Open Script…');
+  await reopened.page.locator('.open-from-project-dialog').getByText('Beacon', { exact: true }).click();
+  await expect(writingSurface(reopened.page)).toContainText(finalText);
 });
 
 test('opens a real window offline and isolates native IPC from web content', async ({ desktop }) => {
@@ -75,19 +72,22 @@ test('opens a real window offline and isolates native IPC from web content', asy
   await handleWelcome(page);
   expect(await app.evaluate(({ BrowserWindow, app }) => {
     const win = BrowserWindow.getAllWindows()[0];
-    const { sandbox, contextIsolation, nodeIntegration } = win.webContents.getLastWebPreferences();
-    return { visible: win.isVisible(), version: app.getVersion(), sandbox, contextIsolation, nodeIntegration };
+    const { sandbox, contextIsolation, nodeIntegration, webSecurity } = win.webContents.getLastWebPreferences();
+    return { visible: win.isVisible(), version: app.getVersion(), sandbox, contextIsolation, nodeIntegration, webSecurity };
   })).toEqual({
     visible: true, version: require('../package.json').version,
-    sandbox: false, contextIsolation: true, nodeIntegration: false,
+    sandbox: false, contextIsolation: true, nodeIntegration: false, webSecurity: true,
   });
   expect(new URL(page.url()).protocol).toBe('file:');
+  await expect(page.locator('meta[http-equiv="Content-Security-Policy"]')).toHaveAttribute(
+    'content', /(?:^|;\s*)default-src 'none'(?:;|$)/,
+  );
   expect(await page.evaluate(() => ({
     platform: window.openDraft.platform,
     noNode: typeof window.require === 'undefined',
     noIpc: typeof window.ipcRenderer === 'undefined',
     named: typeof window.openDraft.getAppVersion === 'function',
-    noGenericBridge: window.openDraft.invoke === undefined && window.openDraft.listen === undefined,
+    noGenericBridge: ['send', 'on', 'invoke', 'listen'].every(name => !(name in window.openDraft)),
   }))).toEqual({ platform: process.platform, noNode: true, noIpc: true, named: true, noGenericBridge: true });
   const privateFile = path.join(desktop.directory, 'not-approved.txt');
   await fs.writeFile(privateFile, 'This file is outside the editor and was never approved.');

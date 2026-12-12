@@ -15,6 +15,7 @@
     "start": "node scripts/start_opendraft_dev.cjs .",
     "build:renderer": "node scripts/build_renderer_assets.cjs",
     "build:web": "node scripts/build_renderer_assets.cjs --web",
+    "check:architecture": "node scripts/check_architecture.cjs",
     "test": "node --experimental-test-module-mocks --import ./scripts/register_renderer_tests.mjs --test --test-concurrency=8 \"src/**/*.test.js\" \"src/**/*.test.cjs\"",
     "e2e:local": "node scripts/run-playwright-e2e.cjs",
     "e2e:local:headed": "node scripts/run-playwright-e2e.cjs --headed",
