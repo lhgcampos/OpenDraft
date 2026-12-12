@@ -12,7 +12,6 @@
 import { useProjectStore } from '../stores/projectStore.js';
 import { api } from './api.js';
 import { cloudApi } from './cloudApi.js';
-import { offlineCloud } from './offlineCloud.js';
 import { forgetLastSessionFor } from './lastSession.js';
 
 
@@ -22,33 +21,15 @@ function pickFor(projectId, scriptId) {
 }
 
 export const scriptApi = {
-  getScript: async (projectId, scriptId) => {
-    if (pickFor(projectId, scriptId) === cloudApi) return offlineCloud.getScript(projectId, scriptId);
-    return api.getScript(projectId, scriptId);
-  },
+  getScript: (projectId, scriptId) => pickFor(projectId, scriptId).getScript(projectId, scriptId),
 
-  saveScript: async (
-    projectId,
-    scriptId,
-    data
-
-
-,
-  ) => {
-    const client = pickFor(projectId, scriptId);
-    if (client === cloudApi && data.content !== undefined
-      && data.title === undefined && data.color === undefined && data.pinned === undefined && data.sort_order === undefined) {
-      return offlineCloud.saveScript(projectId, scriptId, data.content);
-    }
-    return client.saveScript(projectId, scriptId, data);
-  },
+  saveScript: (projectId, scriptId, data) => pickFor(projectId, scriptId).saveScript(projectId, scriptId, data),
 
   deleteScript: async (
     projectId,
     scriptId,
   ) => {
-    const client = pickFor(projectId, scriptId) === cloudApi ? offlineCloud : api;
-    const result = await client.deleteScript(projectId, scriptId);
+    const result = await pickFor(projectId, scriptId).deleteScript(projectId, scriptId);
     // Clean up the cloud-script marker so a subsequent create with the same
     // (projectId, scriptId) does not resurrect a stale cloud routing.
     useProjectStore.getState().unmarkCloudScript(projectId, scriptId);

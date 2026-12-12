@@ -22,7 +22,6 @@ import { CSS } from '@dnd-kit/utilities';
 import { FaCloud, FaDesktop, FaArrowLeft, FaFolder, FaUserFriends, FaFileArchive } from 'react-icons/fa';
 import { api, ApiError } from '../services/api.js';
 import { cloudApi } from '../services/cloudApi.js';
-import { offlineCloud } from '../services/offlineCloud.js';
 import { forgetLastSessionFor } from '../services/lastSession.js';
 import { isWeb, isDesktopApp } from '../services/platform.js';
 import { getApiBase } from '../config.js';
@@ -332,14 +331,12 @@ const ProjectList = () => {
     setLoading(true);
     setErrorMsg('');
     try {
-      // A native saved session can still browse its cached library before
-      // the server has verified the token at startup.
       if (source === 'cloud' && !canBrowseCloud) {
         setProjects([]);
         setLoading(false);
         return;
       }
-      const client = source === 'cloud' ? offlineCloud : api;
+      const client = source === 'cloud' ? cloudApi : api;
       const projectList = await client.listProjects();
       // Keep the cloud-project marker set in sync with what the server
       // currently returns. ProjectView reads this to dispatch reads/writes
@@ -529,7 +526,7 @@ const ProjectList = () => {
   const confirmDelete = useCallback(async () => {
     if (!pendingDeleteId) return;
     try {
-      await (source === 'cloud' ? offlineCloud : api).deleteProject(pendingDeleteId);
+      await client.deleteProject(pendingDeleteId);
       if (source === 'cloud') unmarkCloudProject(pendingDeleteId);
       // Or the start screen keeps trying to reopen a script that went with it.
       forgetLastSessionFor(pendingDeleteId);
@@ -542,7 +539,7 @@ const ProjectList = () => {
       );
     }
     setPendingDeleteId(null);
-  }, [pendingDeleteId, fetchProjects, source, unmarkCloudProject]);
+  }, [pendingDeleteId, fetchProjects, source, unmarkCloudProject, client]);
 
   const handleDragEnd = useCallback(
     (event) => {

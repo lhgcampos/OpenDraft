@@ -28,7 +28,6 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { ApiError, api } from '../services/api.js';
 import { cloudApi } from '../services/cloudApi.js';
-import { offlineCloud } from '../services/offlineCloud.js';
 import { projectApi } from '../services/projectApi.js';
 import { forgetLastSessionFor } from '../services/lastSession.js';
 import { useGoBackTo } from '../hooks/useGoBack.js';
@@ -927,7 +926,7 @@ const ProjectView = () => {
         await lf.deleteLinkedFile(pendingDeleteId);
       }
       const deletedTitle = scripts.find((s) => s.id === pendingDeleteId)?.title ?? null;
-      await (isCloud ? offlineCloud : api).deleteScript(projectId, pendingDeleteId);
+      await client.deleteScript(projectId, pendingDeleteId);
       if (isCloud) useProjectStore.getState().unmarkCloudScript(projectId, pendingDeleteId);
       forgetLastSessionFor(projectId, pendingDeleteId);
       const remaining = await fetchScripts();
@@ -1019,11 +1018,7 @@ const ProjectView = () => {
     async (id) => {
       if (!projectId) return;
       try {
-        if (isCloud) {
-          await offlineCloud.duplicateScript(projectId, id);
-        } else {
-          await api.duplicateScript(projectId, id);
-        }
+        await client.duplicateScript(projectId, id);
         await fetchScripts();
         await fetchFileLinks();
         showToast(translate('projects:view.duplicated'), 'success');
@@ -1034,7 +1029,7 @@ const ProjectView = () => {
         );
       }
     },
-    [projectId, fetchScripts, fetchFileLinks, isCloud],
+    [projectId, fetchScripts, fetchFileLinks, client],
   );
 
   const handleExportScript = useCallback(

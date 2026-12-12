@@ -128,7 +128,6 @@ A complete list of features in OpenDraft.
 
 ## Extensibility
 
-- **Whole-Project Cloud Sync** -- Sync device projects with scripts, treatments, project details, locations and assets. OpenDraft can merge edits on different lines automatically. For overlaps, review the two copies and edit the merged result. See [cloud sync and merges](cloud-sync-merge.md).
 - **Plugin Architecture** -- Extend OpenDraft with custom plugins: menu items, panels, routes, editor extensions, and importers, exporters and reports that join the built-in File and Analytics menus
 - **Add-ons** -- Manage bundled and deployed add-ons in Settings → Add-ons. Every add-on, Sidekick included, stays off until you turn it on. The activation dialog explains data sharing and shows any settings.
 - **Open API** -- FastAPI backend with documented endpoints

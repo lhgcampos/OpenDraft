@@ -40,7 +40,7 @@ describe('cloud failures', () => {
       json: async () => ({ detail: { error: 'script_is_live' } }),
       text: async () => JSON.stringify({ detail: { error: 'script_is_live' } }),
     });
-    const refused = await cloudApi.uploadOfflineScript('p', 's', {}, 'r1', scope).catch(error => error);
+    const refused = await cloudApi.saveScript('p', 's', { title: 'Draft' }, scope).catch(error => error);
     expect(refused).toBeInstanceOf(ApiError);
     expect(refused).toMatchObject({ status: 409, body: { detail: { error: 'script_is_live' } } });
   });

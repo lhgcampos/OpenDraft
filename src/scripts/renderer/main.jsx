@@ -8,7 +8,6 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, HashRouter } from 'react-router-dom';
 import App from './App.jsx';
 import { initStorage } from './services/api.js';
-import { startOfflineCloudSync } from './services/offlineCloud.js';
 import { initScratchAssets } from './services/scratchAssets.js';
 import { scheduleScratchSweep } from './services/scratchSweep.js';
 import { initDemoInfo } from './services/demoInfo.js';
@@ -244,9 +243,6 @@ async function init() {
   // initStorage() handles its own timeout and fallback internally —
   // no additional wrapping needed here.
   await initStorage();
-  if (onlineServicesEnabled()) {
-    startOfflineCloudSync();
-  }
 
   // Where images go for a document that has no project yet, so the bytes never
   // sit inside the document (and never inside a recovery snapshot). Awaited:

@@ -39,19 +39,23 @@ async function handleWelcome(page) {
   await expect(writingSurface(page)).toBeVisible();
 }
 
+async function saveNewLibraryScript(page, project, title) {
+  await writingSurface(page).press(`${modifier}+s`);
+  await page.getByPlaceholder('Project name').fill(project);
+  await page.getByPlaceholder('First Draft').fill(title);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByPlaceholder('First Draft')).toBeHidden();
+  await expect(page).toHaveURL(/#\/project\/[^/]+\/edit\/[^/]+$/);
+}
+
 test('local library saves through the keyboard and flushes edits on native close', async ({ desktop }) => {
   const { app, page } = await desktop.launch();
   await handleWelcome(page);
   const editor = writingSurface(page);
   await editor.click();
   await page.keyboard.insertText('A lighthouse blinks in the fog.');
-  await editor.press(`${modifier}+s`);
-  await page.getByPlaceholder('Project name').fill('Pilot');
-  await page.getByPlaceholder('First Draft').fill('Beacon');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByPlaceholder('First Draft')).toBeHidden();
+  await saveNewLibraryScript(page, 'Pilot', 'Beacon');
   await expect(page.getByText('Beacon', { exact: true }).first()).toBeVisible();
-  await expect(page).toHaveURL(/#\/project\/[^/]+\/edit\/[^/]+$/);
 
   const finalText = 'A lighthouse blinks in the fog. A rowboat answers.';
   await editor.click();
@@ -110,14 +114,27 @@ test('opens a real window offline and isolates native IPC from web content', asy
   const second = await newPage;
   await expect(second.getByText('File', { exact: true }).first()).toBeVisible();
   expect(await second.evaluate(() => window.openDraft.label)).toMatch(/^main-\d+$/);
-  const devtools = await second.context().newCDPSession(second);
-  await devtools.send('Network.emulateNetworkConditions', {
-    offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0,
-  });
-  await expect.poll(() => second.evaluate(() => navigator.onLine)).toBe(false);
-  await writingSurface(second).click();
-  await second.keyboard.insertText('The editor still writes with the network disabled.');
-  await expect(writingSurface(second)).toContainText('The editor still writes with the network disabled.');
+  const manuscripts = [
+    { window: page, project: 'Harbour', title: 'Beacon', text: 'A light flickers on the pier.' },
+    { window: second, project: 'Hill', title: 'Lookout', text: 'The watchman closes the gate.' },
+  ];
+  for (const { window, project, title, text } of manuscripts) {
+    const devtools = await window.context().newCDPSession(window);
+    await devtools.send('Network.emulateNetworkConditions', {
+      offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0,
+    });
+    await expect.poll(() => window.evaluate(() => navigator.onLine)).toBe(false);
+    await writingSurface(window).click();
+    await window.keyboard.insertText(text);
+    await saveNewLibraryScript(window, project, title);
+  }
+  for (const { window, title, text } of manuscripts) {
+    await openLibraryScript(window, title);
+    await expect(writingSurface(window)).toContainText(text);
+  }
+  expect(await page.evaluate(async () =>
+    (await indexedDB.databases()).some(database => database.name === 'opendraft-offline-cloud'),
+  )).toBe(false);
 });
 
 test('suggests and undoes a local edit without a collaboration session', async ({ desktop }) => {

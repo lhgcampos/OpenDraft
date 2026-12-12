@@ -54,11 +54,6 @@ async function request(path, options, scope) {
     throw new CloudUnreachable(t('messages:cloud.cannotReach', { detail }));
   }
   if (scope && !scope.isCurrent()) throw new CloudUnreachable('Cloud account or server changed');
-  // Background uploads own their status and must not open a global login
-  // prompt while the writer is editing a local script.
-  if (!res.ok && path.endsWith('/offline-content')) {
-    throw new ApiError(res.status, await res.json().catch(() => null), `Cloud API: ${res.status}`);
-  }
   if (!res.ok) {
     try {
       await handleNonOkResponse(res, 'Cloud API', scope?.isCurrent);
@@ -119,12 +114,14 @@ export const cloudApi = {
   getScript: (projectId, scriptId, scope) =>
     request(`/projects/${projectId}/scripts/${scriptId}`, undefined, scope),
 
-  uploadOfflineScript: (projectId, scriptId, content,
-    revision, scope) =>
-    request(`/projects/${projectId}/scripts/${scriptId}/offline-content`, {
-      method: 'PUT',
-      body: JSON.stringify({ content, expected_content_revision: revision }),
-    }, scope),
+  duplicateScript: async (projectId, scriptId) => {
+    const original = await cloudApi.getScript(projectId, scriptId);
+    return cloudApi.createScript(projectId, {
+      title: `${original.meta.title} (copy)`, // i18n-ignore: stored as the new script's title.
+      content: original.content,
+      format: original.meta.format,
+    });
+  },
 
   saveScript: (
     projectId,

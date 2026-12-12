@@ -233,8 +233,6 @@ import { isScriptLiveError, keepEditsBeside, opensLive } from '../services/liveS
 import { setLogoutEditorReset } from '../services/collabAuth.js';
 import { getOS, isIpad, isNativeApp, isDesktopApp, needsSelectionHandles } from '../services/platform.js';
 import { reportSaveError } from '../stores/saveErrorStore.js';
-import { offlineCloudStatus, readOfflineCloudMerge, resolveOfflineCloudConflict, subscribeOfflineCloud } from '../services/offlineCloud.js';
-import { MergeConflictDialog, } from './MergeConflictDialog.jsx';
 import { pluginRegistry } from '../plugins/registry.js';
 import { createTrackChangesPlugin, trackChangesPluginKey } from '../editor/trackChanges.js';
 
@@ -492,15 +490,6 @@ const ScreenplayEditor = () => {
   const { currentProject, currentScriptId, setCurrentProject, setCurrentScriptId, scriptReloadKey, markCloudScript, isCloudScript } = useProjectStore();
   const paragraphHistoryOpen = useProjectStore((s) => s.paragraphHistoryOpen);
   const setParagraphHistoryOpen = useProjectStore((s) => s.setParagraphHistoryOpen);
-  const cloudSync = useSyncExternalStore(subscribeOfflineCloud, () =>
-    offlineCloudStatus(currentProject?.id, currentScriptId));
-  const [resolvingCloudConflict, setResolvingCloudConflict] = useState(false);
-  // The merge dialog for a cloud script changed here and on another device.
-  const [cloudMerge, setCloudMerge] = useState
-
-
-(null);
-
   // ── Panel resize state ──
   const [navWidth, setNavWidth] = useState(240);
   const [rightPanelWidth, setRightPanelWidth] = useState(300);
@@ -3519,85 +3508,6 @@ const ScreenplayEditor = () => {
     })();
   }, [editor, urlProjectId, urlScriptId, urlCommitHash, isHistoryMode, currentScriptId, setCurrentProject, setCurrentScriptId, setDocumentTitle, updateScenes, scriptReloadKey, navigate, buildSaveContent]);
 
-  const handleCloudConflict = async (choice, merged,
-    confirmed = false) => {
-    if (!editor || !currentProject || !currentScriptId || scriptSwitchingRef.current) return false;
-    const key = choice === 'cloud' ? 'toolbar:status.save.cloudUseConfirm' : 'toolbar:status.save.cloudUploadConfirm';
-    if (!confirmed && !(await confirmAction(tg(key)))) return false;
-
-    const content = choice === 'merged' ? merged : buildSaveContent();
-    if (choice !== 'cloud' && !content) return false;
-    const projectId = currentProject.id;
-    const scriptId = currentScriptId;
-    const wasEditable = editor.isEditable;
-    scriptSwitchingRef.current = true;
-    setResolvingCloudConflict(true);
-    editor.setEditable(false, false);
-    let reloading = false;
-    try {
-      const outcome = await resolveOfflineCloudConflict(projectId, scriptId, choice, content);
-      const current = useProjectStore.getState();
-      if (current.currentProject?.id !== projectId || current.currentScriptId !== scriptId) return true;
-      if (choice === 'device') {
-        lastSavedJsonRef.current = JSON.stringify(content);
-        lastSavedNonEmptyRef.current = docHasAnyText(content);
-        useEditorStore.getState().setSaveStatus('saved');
-      } else if (outcome === 'removed') {
-        // Discard was explicitly confirmed. Suppress the outgoing save of this copy,
-        // and drop the crash-recovery copy, or the discarded text is offered back
-        // as "unsaved changes" the next time a screenplay opens.
-        lastSavedJsonRef.current = JSON.stringify(content);
-        clearSessionDoc();
-        clearRecoverySnapshot();
-        setCurrentScriptId(null);
-        setCurrentProject(null);
-        navigate('/projects', { replace: true });
-      } else {
-        // The cloud version, or the merge just queued: load it into the editor.
-        // The editor's own copy must not be autosaved over it on the way out.
-        if (choice === 'merged') lastSavedJsonRef.current = JSON.stringify(buildSaveContent());
-        reloading = true;
-        current.triggerScriptReload();
-        if (choice === 'merged') showToast(tg('projects:merge.mergedToast'), 'success');
-      }
-      return true;
-    } catch (error) {
-      console.warn('[cloud] could not settle the conflict:', error);
-      if (confirmed) throw error;
-      showToast(error instanceof Error ? error.message : tg('toolbar:status.save.cloudProblem'), 'error');
-      return false;
-    } finally {
-      if (!reloading) scriptSwitchingRef.current = false;
-      if (!editor.isDestroyed && wasEditable) editor.setEditable(true, false);
-      setResolvingCloudConflict(false);
-    }
-  };
-
-  /** Open the merge dialog: this editor's text against the cloud's newer copy. */
-  const openCloudMerge = async () => {
-    if (!editor || !currentProject || !currentScriptId || scriptSwitchingRef.current) return;
-    const projectId = currentProject.id;
-    const scriptId = currentScriptId;
-    setResolvingCloudConflict(true);
-    try {
-      const copies = await readOfflineCloudMerge(projectId, scriptId);
-      const device = buildSaveContent() ?? copies.device;
-      const current = useProjectStore.getState();
-      if (current.currentProject?.id !== projectId || current.currentScriptId !== scriptId) return;
-      setCloudMerge({ ...copies, device, projectId, scriptId });
-    } catch (error) {
-      console.error('[cloud] could not open the merge:', error);
-      showToast(error instanceof Error ? error.message : tg('projects:merge.loadFailed'), 'error');
-    } finally {
-      setResolvingCloudConflict(false);
-    }
-  };
-
-  const settleCloudMerge = async (outcome) => {
-    const done = await handleCloudConflict(outcome.kind, outcome.kind === 'merged' ? outcome.content : undefined, true);
-    if (done) setCloudMerge(null);
-  };
-
   // --- Sync orphaned marks: runs ONCE after editor is ready, not on every doc change ---
   const orphanSyncDone = useRef(false);
   useEffect(() => {
@@ -4868,30 +4778,6 @@ const ScreenplayEditor = () => {
             {tl('history.backToCurrent')}
           </button>
         </div>
-      )}
-      {(cloudSync?.state === 'conflict' || cloudSync?.state === 'problem') && (
-        <div className="save-failure-banner cloud-sync-banner" role="status">
-          <span className="save-failure-icon" aria-hidden="true">&#9888;</span>
-          <span className="save-failure-text">
-            {tg(cloudSync.state === 'conflict' ? 'toolbar:status.save.cloudConflict' : 'toolbar:status.save.cloudProblem')}
-          </span>
-          {!isHistoryMode && (
-            <>
-              {cloudSync.state === 'conflict' && (
-                <button type="button" className="save-failure-btn" disabled={resolvingCloudConflict}
-                  onClick={() => void openCloudMerge()}>{tg('projects:merge.reviewMerge')}</button>
-              )}
-              <button type="button" className="save-failure-btn" disabled={resolvingCloudConflict}
-                onClick={() => void handleCloudConflict('cloud')}>{tg('toolbar:status.save.cloudUseVersion')}</button>
-              <button type="button" className="save-failure-btn" disabled={resolvingCloudConflict}
-                onClick={() => void handleCloudConflict('device')}>{tg('toolbar:status.save.cloudUploadVersion')}</button>
-            </>
-          )}
-        </div>
-      )}
-      {cloudMerge && cloudMerge.projectId === currentProject?.id && cloudMerge.scriptId === currentScriptId && (
-        <MergeConflictDialog title={cloudMerge.title} base={cloudMerge.base} device={cloudMerge.device}
-          cloud={cloudMerge.cloud} onResolve={settleCloudMerge} onClose={() => setCloudMerge(null)} />
       )}
       {saveStatus === 'error' && currentProject && currentScriptId && (
         <div className="save-failure-banner">

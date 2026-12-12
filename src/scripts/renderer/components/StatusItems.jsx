@@ -1,8 +1,7 @@
-import React, { useMemo, useSyncExternalStore } from 'react';
+import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ELEMENT_LABELS, useEditorFields } from '../stores/editorStore.js';
 import { useProjectStore } from '../stores/projectStore.js';
-import { offlineCloudStatus, subscribeOfflineCloud } from '../services/offlineCloud.js';
 import { useLinkedFileStore } from '../stores/linkedFileStore.js';
 import { useFormattingTemplateStore } from '../stores/formattingTemplateStore.js';
 import { isTitlePageRuleId, titlePageRuleId, TITLE_PAGE_ELEMENTS } from '../stores/formattingTypes.js';
@@ -22,16 +21,6 @@ const SAVE_STATUS_CLASS = {
   saving: 'status-save-saving',
   saved: 'status-save-saved',
   error: 'status-save-error',
-};
-
-/** The colour of a cloud copy's state when that is what the save line shows.
- * A conflict or a refused save needs attention: it must not look saved. */
-export const CLOUD_STATUS_CLASS = {
-  synced: 'status-save-saved',
-  syncing: 'status-save-saving',
-  pending: 'status-save-unsaved',
-  conflict: 'status-save-error',
-  problem: 'status-save-error',
 };
 
 /**
@@ -107,38 +96,16 @@ function TitleLine() {
 function SaveLine({ lead }) {
   const { t } = useTranslation('toolbar');
   const { saveStatus } = useEditorFields('saveStatus');
-  const projectId = useProjectStore(state => state.currentProject?.id);
-  const scriptId = useProjectStore(state => state.currentScriptId);
-  const sync = useSyncExternalStore(subscribeOfflineCloud, () => offlineCloudStatus(projectId, scriptId));
-  const cloudLabel = sync && t(({
-    synced: 'status.save.cloudSynced',
-    syncing: 'status.save.cloudSyncing',
-    pending: 'status.save.cloudPending',
-    conflict: 'status.save.cloudConflict',
-    problem: 'status.save.cloudProblem',
-  } )[sync.state]);
   const label =
     saveStatus === 'unsaved' ? t('status.save.unsaved')
     : saveStatus === 'saving' ? t('status.save.saving')
     : saveStatus === 'error' ? t('status.save.error')
-    : cloudLabel || (saveStatus === 'saved' ? t('status.save.saved') : '');
+    : saveStatus === 'saved' ? t('status.save.saved') : '';
   if (!label) return null;
-  const showsCloud = !!cloudLabel && label === cloudLabel;
-  const statusClass = showsCloud ? CLOUD_STATUS_CLASS[sync.state] ?? '' : SAVE_STATUS_CLASS[saveStatus] ?? '';
-  const lastSynced = sync?.lastSynced ? new Date(sync.lastSynced) : null;
   return (
     <>
       {lead && <span className="status-sep">&middot;</span>}
-      <span className={`status-item ${statusClass}`}
-        aria-live={sync && sync.state !== 'conflict' && sync.state !== 'problem' ? "polite" : undefined}>
-        {label}
-      </span>
-      {lastSynced && <>
-        <span className="status-sep" aria-hidden="true">&middot;</span>
-        <time className="status-item" dateTime={lastSynced.toISOString()}>
-          {t('status.save.cloudLastSync', { time: lastSynced.toLocaleString() })}
-        </time>
-      </>}
+      <span className={`status-item ${SAVE_STATUS_CLASS[saveStatus]}`}>{label}</span>
     </>
   );
 }
