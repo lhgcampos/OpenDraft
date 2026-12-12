@@ -1,6 +1,6 @@
 # Long-script interaction regressions
 
-Run Vite, then from the repository root:
+Start the built web frontend with `./start_frontend.sh`, then run from the repository root:
 
 ```sh
 OPENDRAFT_TEST_URL=http://127.0.0.1:5173/ python test-script/long-script/regressions.py
@@ -12,7 +12,7 @@ the default; `OPENDRAFT_CHROMIUM` can select an executable. WebKit uses the
 Playwright build installed by `python -m playwright install --with-deps webkit`.
 
 Four cases exercise Navigator off/on × spellcheck off/on. Each loads the shared
-synthetic screenplay from `frontend/src/test/fixtures/longScreenplay.mjs`, the
+synthetic screenplay from `src/scripts/renderer/test/fixtures/longScreenplay.mjs`, the
 same generator used by `test-script/typing-lag.mjs`. Size 182 renders about 150
 pages; the test checks the actual page count is at least 140, allowing installed
 font differences. The editor has more than 3,000 mixed screenplay blocks.
@@ -28,7 +28,7 @@ Set `OPENDRAFT_LONG_SCRIPT_OUTPUT` to retain a JSON result per case, including
 browser/version, page and block counts, final caret and key count. CI uploads
 these with the accessibility evidence for each browser.
 
-These are behavior checks, not latency budgets. They run against Vite and make
+These are behavior checks, not latency budgets. They run against the built web frontend and make
 no native-driver, compositor, physical keyboard-repeat, IME or Safari claim.
 Use the production profiling procedure in
 [the #229 investigation](../../docs/performance/issue-229-typing.md) for timing.

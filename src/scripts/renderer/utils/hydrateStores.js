@@ -1,0 +1,99 @@
+import { spellChecker } from '../editor/spellchecker.js';
+import { normalizePluginData } from './pluginData.js';
+import { usePluginDataStore } from '../stores/pluginDataStore.js';
+import { readSourceFidelity } from './sourceFidelity.js';
+/**
+ * Restore the `_`-prefixed app metadata from an imported `.odraft` payload.
+ *
+ * A saved script is the document plus notes, tags, beats, character profiles
+ * and layout, all carried as `_`-prefixed top-level keys (see
+ * `utils/saveContent.ts`). Loading a script from the library restores all of
+ * them; importing an `.odraft` file did not, so an imported backup came back
+ * as bare text with every note and tag silently dropped.
+ *
+ * Scope note: this covers the metadata that lives purely in `editorStore` and
+ * the template store. The script-load path in ScreenplayEditor additionally
+ * rehydrates per-document dictionary and grammar state, which is entangled
+ * with project-dictionary migration I/O and is deliberately not duplicated
+ * here — spell/grammar preferences fall back to the current defaults on
+ * import, which is the pre-existing behaviour.
+ */
+import { useEditorStore, DEFAULT_TAG_CATEGORIES, DEFAULT_PAGE_LAYOUT } from '../stores/editorStore.js';
+import { useFormattingTemplateStore } from '../stores/formattingTemplateStore.js';
+import { hasSaveMetadata } from './saveContent.js';
+import { resolveSceneHeadingSpaceBefore } from './elementSpacing.js';
+import { restoreRevisionState } from './revisionState.js';
+import { normalizeScriptProfile } from './scriptProfile.js';
+
+/**
+ * Some payloads store these as JSON strings rather than arrays/objects,
+ * depending on which backend wrote them.
+ */
+function parseAttr(value, fallback) {
+  if (value === undefined || value === null) return fallback;
+  if (typeof value === 'string') {
+    try {
+      return JSON.parse(value) ;
+    } catch {
+      return fallback;
+    }
+  }
+  return value ;
+}
+
+/**
+ * Apply an imported payload's metadata to the stores.
+ *
+ * Returns false and leaves metadata unchanged when the payload carries none —
+ * importing a v1 file or a bare document must never wipe the state the user
+ * already has with empty defaults.
+ */
+export function hydrateEditorStoresFromContent(
+  content,
+) {
+  spellChecker.beginDocument();
+  if (!content || !hasSaveMetadata(content)) return false;
+
+  const store = useEditorStore.getState();
+  const c = content ;
+  useEditorStore.setState({ sourceFidelity: readSourceFidelity(c._sourceFidelity) });
+
+  store.setNotes(parseAttr(c._notes, []));
+  store.setGeneralNotes(parseAttr(c._generalNotes, []));
+  store.setTags(parseAttr(c._tags, []));
+  store.setTagCategories(parseAttr(c._tagCategories, DEFAULT_TAG_CATEGORIES));
+  store.setCharacterProfiles(parseAttr(c._characterProfiles, []));
+  store.setCharacterRelationships(parseAttr(c._characterRelationships, []));
+  store.setBeats(parseAttr(c._beats, []));
+  store.setBeatColumns(parseAttr(c._beatColumns, []));
+  store.setPlotlines(parseAttr(c._plotlines, []));
+  store.setShootingSchedule(parseAttr(c._shootingSchedule, []));
+  if (c._beatArrangeMode !== undefined) {
+    store.setBeatArrangeMode(parseAttr(c._beatArrangeMode, 'auto'));
+  }
+  if (c._sceneNumbersVisible !== undefined) {
+    store.setSceneNumbersVisible(c._sceneNumbersVisible === true);
+  }
+  if (c._sceneNumbersLocked !== undefined) {
+    store.setSceneNumbersLocked(c._sceneNumbersLocked === true);
+  }
+  // Always set: absent is "shown", and a script must not inherit the previous
+  // one's hidden numbers.
+  store.setElementNumbersVisible(c._elementNumbersVisible !== false);
+  if (c._pageLayout !== undefined) {
+    store.setPageLayout(parseAttr(c._pageLayout, DEFAULT_PAGE_LAYOUT));
+  }
+  store.setSceneHeadingSpaceBefore(resolveSceneHeadingSpaceBefore(content));
+  restoreRevisionState(content);
+  // Always set: a script saved before profiles existed opens as Standard with
+  // no genres, not with whatever the previous script had.
+  store.setScriptProfile(normalizeScriptProfile(c._scriptProfile));
+  usePluginDataStore.getState().setAll(normalizePluginData(c._pluginData));
+
+  const templates = useFormattingTemplateStore.getState();
+  if (c._templateId !== undefined || c._templateSnapshot !== undefined || templates.documentTemplate || templates.unreadableTemplateSnapshot != null) {
+    templates.restoreDocumentTemplate(c._templateId, c._templateSnapshot);
+  }
+
+  return true;
+}

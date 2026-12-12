@@ -35,7 +35,7 @@ Run the backend and frontend dev servers in separate terminals:
 # Terminal 1: Backend (with auto-reload)
 ./start_backend.sh
 
-# Terminal 2: Frontend (with hot-reload)
+# Terminal 2: Serve the compiled web editor
 ./start_frontend.sh
 ```
 
@@ -46,16 +46,16 @@ Run the backend and frontend dev servers in separate terminals:
 
 | Directory | Language | Purpose |
 |-----------|----------|---------|
-| `frontend/` | TypeScript, React | Web UI and editor |
+| `src/scripts/renderer/` | JavaScript, React | Editor and interface |
 | `backend/` | Python, FastAPI | API server and file management |
 | `collab-server/` | TypeScript, Node.js | Real-time collaboration |
-| `src-tauri/` | Rust | Desktop app shell |
+| `src/main.js`, `src/preload/`, `src/ipc/`, `src/data/` | JavaScript, Electron | Desktop windows, native operations and project persistence |
 
 ## Code Style
 
 - **Python:** Follow PEP 8. Use type hints.
-- **TypeScript/React:** Follow the existing ESLint configuration.
-- **Rust:** Follow standard Rust formatting (`cargo fmt`).
+- **JavaScript/React:** Follow the conventions of the module you are changing.
+- Run `npm start` to open the desktop editor and `npm test` for the JavaScript suite. The [desktop build guide](desktop-build.md) covers packaging and headed checks.
 
 ## Submitting Changes
 

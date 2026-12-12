@@ -1,14 +1,13 @@
 # build-plugins/
 
-Release CI checks out add-ons from other repositories here, and every
-platform's build compiles them in through `OPENDRAFT_PLUGINS`
-(`frontend/vite.plugins.ts`). This covers the desktop apps, Android, iOS, the
-Mac App Store and the web app in the Docker image.
+Optional build-time plugins can live here. The Electron and web builds load
+the entries listed in `OPENDRAFT_PLUGINS`
+(`scripts/renderer_plugins.cjs`).
 
 - `OD-Sidekick/`: <https://github.com/Proteus-Technologies-Private-Limited/OD-Sidekick>,
-  at the commit the release workflow's plan job pins.
+  at a reviewed revision.
 - `OD-Scribe/`: <https://github.com/Proteus-Technologies-Private-Limited/OD-Scribe>,
-  likewise pinned, with its own runtime packages installed (`npm ci` below).
+  with its own runtime packages installed (`npm ci` below).
 
 Everything here except this file is git-ignored. Nothing in this folder is
 built unless `OPENDRAFT_PLUGINS` names it, so local builds are unchanged. To
@@ -18,7 +17,7 @@ build the release set locally:
 git clone https://github.com/Proteus-Technologies-Private-Limited/OD-Sidekick build-plugins/OD-Sidekick
 git clone https://github.com/Proteus-Technologies-Private-Limited/OD-Scribe build-plugins/OD-Scribe
 npm ci --prefix build-plugins/OD-Scribe --omit=dev --legacy-peer-deps
-cd frontend && OPENDRAFT_PLUGINS=../build-plugins/OD-Sidekick/src/register.ts:../build-plugins/OD-Scribe/src/register.ts npm run build
+OPENDRAFT_PLUGINS=build-plugins/OD-Sidekick/src/register.ts:build-plugins/OD-Scribe/src/register.ts npm run build:web
 ```
 
 `Dockerfile.combined` copies this folder into its frontend build stage, so the

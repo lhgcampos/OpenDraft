@@ -1,16 +1,11 @@
 # ── Stage 1: Build frontend ──
-FROM node:20-slim AS frontend-builder
-
-WORKDIR /frontend
-COPY frontend/package.json frontend/package-lock.json frontend/.npmrc ./
-RUN npm ci
-COPY frontend/ ./
-# Frontend tests check the collab server's code too (suggestionGuard.test.ts
-# imports ../../../collab-server/src), and `tsc -b` type-checks them.
-COPY collab-server/src/ /collab-server/src/
-# The Electron and web builds share their version.
-COPY package.json /package.json
-RUN npm run build
+FROM node:24-slim AS frontend-builder
+WORKDIR /opendraft
+COPY package.json package-lock.json ./
+RUN ELECTRON_SKIP_BINARY_DOWNLOAD=1 ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm ci
+COPY src/ ./src/
+COPY scripts/ ./scripts/
+RUN npm run build:web
 
 # ── Stage 2: Python backend ──
 FROM python:3.12-slim
@@ -27,7 +22,7 @@ RUN grep -v pyinstaller requirements.txt > requirements-docker.txt && \
 COPY backend/app ./app
 
 # Copy built frontend into static directory
-COPY --from=frontend-builder /frontend/dist ./static
+COPY --from=frontend-builder /opendraft/dist/web ./static
 
 # Create data directory for projects
 RUN mkdir -p /app/data/projects

@@ -1,0 +1,319 @@
+import { BUILT_IN_ELEMENT_IDS } from '../stores/formattingTypes.js';
+import { getLockedFormatting } from './effectiveFormatting.js';
+
+import { t } from '../i18n/index.js';
+
+// ── Type definitions ──
+
+
+// ── Default replacements ──
+
+const DEFAULT_REPLACEMENTS = {
+  lyrics: 'dialogue',
+  castList: 'general',
+  shot: 'action',
+  showEpisode: 'general',
+  newAct: 'sceneHeading',
+  endOfAct: 'action',
+  // A section is outline, not script — demoting it to Action would print it.
+  section: 'note',
+  note: 'action',
+};
+
+export function getDefaultReplacement(elementType) {
+  return DEFAULT_REPLACEMENTS[elementType] || 'action';
+}
+
+// ── Enabled element options for dropdowns ──
+
+export function getEnabledElementOptions(
+  template,
+) {
+  return Object.values(template.rules)
+    .filter((r) => r.enabled)
+    .map((r) => ({ id: r.id, label: r.label }));
+}
+
+// ── Helper: get element type id from a block node ──
+
+function getElementTypeId(node) {
+  if (node.type.name === 'customElement') {
+    return node.attrs?.customTypeId || null;
+  }
+  if (BUILT_IN_ELEMENT_IDS.includes(node.type.name)) {
+    return node.type.name;
+  }
+  return null;
+}
+
+// ── Mark name to human-readable label ──
+
+// Getters: looked up when read, so the labels follow the interface language.
+const MARK_LABELS = {
+  get bold() { return t('messages:marks.bold'); },
+  get italic() { return t('messages:marks.italic'); },
+  get underline() { return t('messages:marks.underline'); },
+  get strike() { return t('messages:marks.strike'); },
+  get subscript() { return t('messages:marks.subscript'); },
+  get superscript() { return t('messages:marks.superscript'); },
+  get textStyle() { return t('messages:marks.textStyle'); },
+  get color() { return t('messages:marks.color'); },
+  get highlight() { return t('messages:marks.highlight'); },
+  get formatOverride() { return t('messages:marks.formatOverride'); },
+};
+
+// ── Map mark type name to LockedFormatting key ──
+
+function isMarkLocked(markName, locked) {
+  switch (markName) {
+    case 'bold': return locked.bold;
+    case 'italic': return locked.italic;
+    case 'underline': return locked.underline;
+    case 'strike': return locked.strikethrough;
+    case 'subscript': return locked.subscript;
+    case 'superscript': return locked.superscript;
+    case 'textStyle': return locked.fontFamily || locked.fontSize;
+    case 'color': return locked.textColor;
+    case 'highlight': return locked.backgroundColor;
+    case 'formatOverride': return true; // always stale when switching templates
+    default: return false;
+  }
+}
+
+// ── Detection ──
+
+export function detectTemplateConflicts(
+  editor,
+  template,
+) {
+  const isEnforce = template.mode === 'enforce';
+
+  // Build set of disabled element types
+  const disabledSet = new Set();
+  for (const [id, rule] of Object.entries(template.rules)) {
+    if (!rule.enabled) disabledSet.add(id);
+  }
+
+  // Build locked formatting per element type
+  const lockedMap = new Map();
+  if (isEnforce) {
+    for (const [id, rule] of Object.entries(template.rules)) {
+      if (rule.enabled) {
+        lockedMap.set(id, getLockedFormatting(rule, true));
+      }
+    }
+  }
+
+  // Accumulators
+  const disabledCounts = new Map();
+  const violationMap = new Map();
+
+  // Get enabled element options for default replacement validation
+  const enabledIds = new Set(
+    Object.values(template.rules).filter((r) => r.enabled).map((r) => r.id),
+  );
+
+  editor.state.doc.descendants((node, _pos) => {
+    if (!node.isBlock) return;
+
+    const typeId = getElementTypeId(node);
+    if (!typeId) return;
+
+    // Check 1: disabled element type
+    if (disabledSet.has(typeId) || (!template.rules[typeId] && node.type.name !== 'doc')) {
+      // Element type is disabled or not in template at all
+      const existing = disabledCounts.get(typeId);
+      const label = template.rules[typeId]?.label
+        || (node.type.name === 'customElement' ? (node.attrs?.customLabel || typeId) : typeId);
+      if (existing) {
+        existing.count++;
+      } else {
+        disabledCounts.set(typeId, { label, count: 1 });
+      }
+      return; // no need to check formatting on disabled elements
+    }
+
+    // Check 2: formatting violations (enforce mode only)
+    if (!isEnforce) return;
+    const locked = lockedMap.get(typeId);
+    if (!locked) return;
+
+    // Scan text children for conflicting marks
+    let hasViolation = false;
+    const conflictingMarks = new Set();
+
+    node.descendants((child) => {
+      if (!child.isText || !child.marks || child.marks.length === 0) return;
+      for (const mark of child.marks) {
+        const markName = mark.type.name;
+        if (isMarkLocked(markName, locked)) {
+          conflictingMarks.add(markName);
+          hasViolation = true;
+        }
+      }
+    });
+
+    if (hasViolation) {
+      const existing = violationMap.get(typeId);
+      const label = template.rules[typeId]?.label || typeId;
+      if (existing) {
+        existing.count++;
+        for (const m of conflictingMarks) existing.marks.add(m);
+      } else {
+        violationMap.set(typeId, { label, marks: conflictingMarks, count: 1 });
+      }
+    }
+  });
+
+  // Convert to arrays
+  const disabledElements = [];
+  for (const [typeId, { label, count }] of disabledCounts) {
+    let replacement = getDefaultReplacement(typeId);
+    if (!enabledIds.has(replacement)) {
+      replacement = enabledIds.values().next().value || 'action';
+    }
+    disabledElements.push({
+      elementType: typeId,
+      elementLabel: label,
+      nodeCount: count,
+      replacementType: replacement,
+    });
+  }
+
+  const formattingViolations = [];
+  for (const [typeId, { label, marks, count }] of violationMap) {
+    formattingViolations.push({
+      elementType: typeId,
+      elementLabel: label,
+      conflictingMarks: [...marks].map((m) => MARK_LABELS[m] || m),
+      nodeCount: count,
+      shouldReformat: true,
+    });
+  }
+
+  return {
+    disabledElements,
+    formattingViolations,
+    hasConflicts: disabledElements.length > 0 || formattingViolations.length > 0,
+  };
+}
+
+// ── Resolution ──
+
+export function resolveTemplateConflicts(
+  editor,
+  template,
+  conflicts,
+) {
+  const { tr } = editor.state;
+  const isEnforce = template.mode === 'enforce';
+
+  // Build lookup maps
+  const replacementMap = new Map();
+  for (const c of conflicts.disabledElements) {
+    replacementMap.set(c.elementType, c.replacementType);
+  }
+
+  const reformatSet = new Set();
+  for (const v of conflicts.formattingViolations) {
+    if (v.shouldReformat) reformatSet.add(v.elementType);
+  }
+
+  // Build locked formatting per element type for mark removal
+  const lockedMap = new Map();
+  if (isEnforce) {
+    for (const [id, rule] of Object.entries(template.rules)) {
+      if (rule.enabled) {
+        lockedMap.set(id, getLockedFormatting(rule, true));
+      }
+    }
+  }
+
+  // Collect node positions (iterate forward, apply in reverse for stability)
+  const nodeOps
+
+
+ = [];
+
+  editor.state.doc.descendants((node, pos) => {
+    if (!node.isBlock) return;
+    const typeId = getElementTypeId(node);
+    if (!typeId) return;
+
+    const needsReplace = replacementMap.has(typeId);
+    const needsReformat = reformatSet.has(typeId);
+
+    if (needsReplace && needsReformat) {
+      nodeOps.push({ pos, node, typeId, action: 'both', replacementType: replacementMap.get(typeId) });
+    } else if (needsReplace) {
+      nodeOps.push({ pos, node, typeId, action: 'replace', replacementType: replacementMap.get(typeId) });
+    } else if (needsReformat) {
+      nodeOps.push({ pos, node, typeId, action: 'reformat' });
+    }
+  });
+
+  // Apply in reverse order to keep positions stable
+  for (let i = nodeOps.length - 1; i >= 0; i--) {
+    const op = nodeOps[i];
+
+    // Pass 1: Node type change
+    if (op.action === 'replace' || op.action === 'both') {
+      const repType = op.replacementType;
+      if (BUILT_IN_ELEMENT_IDS.includes(repType)) {
+        const newNodeType = editor.schema.nodes[repType];
+        if (newNodeType) {
+          tr.setNodeMarkup(op.pos, newNodeType, {});
+        }
+      } else {
+        // Custom element replacement
+        const rule = template.rules[repType];
+        const newNodeType = editor.schema.nodes['customElement'];
+        if (newNodeType && rule) {
+          tr.setNodeMarkup(op.pos, newNodeType, {
+            customTypeId: repType,
+            customLabel: rule.label,
+          });
+        }
+      }
+    }
+
+    // Pass 2: Mark removal
+    if (op.action === 'reformat' || op.action === 'both') {
+      const effectiveTypeId = (op.action === 'both') ? op.replacementType : op.typeId;
+      const locked = lockedMap.get(effectiveTypeId);
+      if (!locked) continue;
+
+      const from = op.pos + 1; // inside the node
+      const to = op.pos + op.node.nodeSize - 1;
+      if (from >= to) continue;
+
+      // Remove conflicting marks
+      const markNames = ['bold', 'italic', 'underline', 'strike', 'subscript',
+        'superscript', 'textStyle', 'color', 'highlight', 'formatOverride'];
+      for (const markName of markNames) {
+        if (isMarkLocked(markName, locked)) {
+          const markType = editor.schema.marks[markName];
+          if (markType) {
+            // textStyle also carries Revision Mode's mark: the template owns
+            // the font and size, not the record of what was revised.
+            const revisions = [];
+            if (markName === 'textStyle') {
+              tr.doc.nodesBetween(from, to, (n, p) => {
+                const m = n.isText ? n.marks.find((mk) => mk.type === markType) : undefined;
+                if (m?.attrs.revision) {
+                  revisions.push({ from: Math.max(p, from), to: Math.min(p + n.nodeSize, to), color: m.attrs.revision });
+                }
+              });
+            }
+            tr.removeMark(from, to, markType);
+            for (const r of revisions) tr.addMark(r.from, r.to, markType.create({ revision: r.color }));
+          }
+        }
+      }
+    }
+  }
+
+  if (tr.docChanged) {
+    editor.view.dispatch(tr);
+  }
+}

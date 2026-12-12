@@ -20,7 +20,7 @@
 set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "$0")" && pwd)"
-FRONTEND_DIR="$PROJECT_ROOT/frontend"
+WEB_BUILD="$PROJECT_ROOT/dist/web"
 BACKEND_STATIC="$PROJECT_ROOT/backend/static"
 PLUGINS_DIR="${OPENDRAFT_PLUGINS_DIR:-$PROJECT_ROOT/backend/plugins}"
 SIDEKICK_DIR="${OD_SIDEKICK_DIR:-$PROJECT_ROOT/../OD-Sidekick}"
@@ -40,11 +40,11 @@ echo "=== Building OpenDraft Frontend ==="
 if [ -n "${OPENDRAFT_PLUGINS:-}" ]; then
   echo "Ignoring OPENDRAFT_PLUGINS for the web build (plugins are deployed as folders)."
 fi
-(cd "$FRONTEND_DIR" && env -u OPENDRAFT_PLUGINS npm run build)
+(cd "$PROJECT_ROOT" && env -u OPENDRAFT_PLUGINS npm run build:web)
 
 echo "=== Deploying to FastAPI static directory ==="
 rm -rf "$BACKEND_STATIC"
-cp -r "$FRONTEND_DIR/dist" "$BACKEND_STATIC"
+cp -r "$WEB_BUILD" "$BACKEND_STATIC"
 echo "Frontend built and deployed to backend/static/"
 
 # Build a plugin's runtime folder in its own repo and swap it into the plugins

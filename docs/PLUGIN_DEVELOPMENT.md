@@ -5,31 +5,27 @@ OpenDraft plugin in **another repository**, including a host app that wraps
 OpenDraft. It explains the contract, where each extension shows up, how a host wires
 plugins in, and the rules a plugin has to follow.
 
-The types themselves are not copied here. The source files linked below are the
-contract; read them, not a summary of them.
+The source files and tests linked below define how the plugin contract works.
 
 ---
 
 ## Brief to hand a coding agent
 
 > You are building a plugin for OpenDraft, an open-source screenwriting app
-> (React + TipTap frontend, FastAPI backend, Tauri desktop/mobile shells).
+> (React and TipTap in the renderer, Electron on desktop, FastAPI on the web).
 > OpenDraft is reachable from this repo as `core/` (a git submodule, or a link
 > to a sibling checkout as OD-Sidekick does).
 >
 > 1. Read `core/docs/PLUGIN_DEVELOPMENT.md` in full before writing code.
-> 2. The contract is `core/frontend/src/plugins/registry.ts` (frontend) and
->    `core/backend/app/plugins.py` (backend). Import types from
+> 2. The contract is `core/src/scripts/renderer/plugins/registry.js` (frontend)
+>    and `core/backend/app/plugins.py` (backend). Import `pluginRegistry` from
 >    `@core/plugins/registry`.
 > 3. Do not edit anything under `core/`. If an extension point you need is
 >    missing, stop and describe the hook that would be needed; it gets added to
 >    OpenDraft as a general-purpose extension point.
-> 4. The desktop and mobile apps have **no Python backend**. Anything that must
->    work there has to run in the frontend. A frontend plugin ships two ways
->    (section 3): as a **runtime plugin** — a folder dropped into a web
->    server's `backend/plugins/`, no rebuild of core — and, for the desktop
->    and mobile apps, compiled in with `OPENDRAFT_PLUGINS=<entry file>` on
->    core's own build.
+> 4. Desktop plugins run inside the offline Electron renderer. Compile them
+>    into the app with `OPENDRAFT_PLUGINS=<entry file>`. The web version also
+>    supports runtime plugins in `backend/plugins/` (section 3).
 > 5. Keep data in the script with `pluginRegistry.setDocumentData`, never as a
 >    custom node or mark (a script holding one opens blank without the plugin).
 > 6. If the plugin sends any of the writer's text off the device, it must be an
@@ -45,7 +41,7 @@ contract; read them, not a summary of them.
 
 ## 1. The contract
 
-### Frontend — `frontend/src/plugins/registry.ts`
+### Frontend — `src/scripts/renderer/plugins/registry.js`
 
 A plugin is one `OpenDraftPlugin` object passed to `pluginRegistry.register()`.
 Every field except `id`, `name` and `version` is optional.
@@ -70,7 +66,7 @@ Other registry calls:
 - `pluginRegistry.registerGrammarProvider(name, fn)` — the same as
   `grammarProviders`, but registered on its own.
 - `pluginRegistry.registerUpgradeHandler(fn)` — opens a host's upgrade/checkout
-  flow from the "quota exceeded" dialog (`components/QuotaExceededDialog.tsx`).
+  flow from the "quota exceeded" dialog (`components/QuotaExceededDialog.jsx`).
   Core hides the Upgrade button when no handler is registered.
 - `pluginRegistry.subscribe(fn)` — runs `fn` when plugins come, go or are
   turned on/off.
@@ -79,19 +75,14 @@ Other registry calls:
   `subscribeDocumentData(fn)` — the plugin's own JSON kept **inside the open
   script** (see below).
 
-**Host services** (`@core/plugins/host`, `frontend/src/plugins/host.ts`) — what
+**Host services** (`@core/plugins/host`, `src/scripts/renderer/plugins/host.js`) — what
 core does for a plugin that it could not do the same way on every platform:
 
-- `pickFile(filters?)` → `{ name, bytes: ArrayBuffer } | null` — ask the writer
-  for one file the way File → Import does: the native dialog on desktop (bytes
-  read as a raw IPC response, so a large audio file or scan is not turned into
-  a JSON array), the native document picker on Android (read the same raw
-  way), a file input on iOS and the web. `null` means the writer cancelled,
-  closing the picker included, so a spinner can always stop; a failed read
-  rejects with the reason. Extensions may be written `png`, `.png` or `*.PNG`.
-  Phone and tablet pickers ignore filters, so check the extension of what
-  comes back. Use this instead of your own `<input type="file">`, which is
-  unreliable in the Android web view.
+- `pickFile(filters?)` → `{ name, bytes: ArrayBuffer } | null` — opens the
+  native dialog on desktop and a file input on the web. Electron returns file
+  bytes through its IPC bridge. `null` means the writer closed or cancelled
+  the picker. A failed read rejects with the reason. Extensions may be
+  written `png`, `.png` or `*.PNG`.
 - `insertFountain(text, editor?)` → `boolean` — parse Fountain and insert it at
   the cursor of the open script (or the editor given), exactly as
   Edit → Paste as Fountain does: one ordinary transaction, so undo, revision
@@ -114,7 +105,7 @@ then carries it everywhere the script goes:
 
 | Where | How |
 |---|---|
-| Save / reopen (web, desktop, mobile) | `_pluginData` in the saved payload (`utils/saveContent.ts`), restored on every load path |
+| Save / reopen (web and desktop) | `_pluginData` in the saved payload (`utils/saveContent.js`), restored on every load path |
 | .odraft, backups, project zips | part of the payload |
 | FDX | an `<OpenDraftPluginData>` element after `<Content>`; Final Draft ignores it, OpenDraft reads it back |
 | Fountain | a `/* OpenDraft plugin data … */` boneyard block at the end; never printed |
@@ -127,7 +118,7 @@ script without the plugin never loses its data. Subscribe to hear about any
 change — your own writes, another script opened, an import, a collaborator.
 Store data, not schema: a script holding a plugin's **node or mark** opens blank
 where that plugin is missing, which is why document data exists. The code is
-`stores/pluginDataStore.ts` and `utils/pluginData.ts`.
+`stores/pluginDataStore.js` and `utils/pluginData.js`.
 
 **When `init` runs.** Once per plugin: the first time a script's editor is
 ready while the plugin is active. For an add-on that means once the writer has
@@ -314,22 +305,22 @@ calls. A host with its own registration module forwards to it.
 
 | Extension | Rendered by | Props / notes |
 |---|---|---|
-| `menuItems` | `components/MenuBar.tsx` | `action(ctx)` gets `{ editor }`; `disabled`/`checked` may be functions of the same `ctx` |
-| panel `right-sidebar` | `components/PluginPanelTabs.tsx` | `{ editor }`; the panel and its tab strip sit side by side in a row of their own (also inside a workspace dock). Beside the page on wide screens, an overlay at ≤900px and full width at ≤480px (as the built-in side panels), under dialogs. Fill the height and scroll inside — see section 6. Open one by dispatching `new CustomEvent('plugin-panel:open', { detail: { panelId } })` on `document` (`PLUGIN_PANEL_OPEN_EVENT`), close with `'plugin-panel:close'` and the same `detail` |
-| panel `toolbar` | `components/Toolbar.tsx` | `{ editor }`; the writer places it via toolbar customisation (`components/layout/BarsTab.tsx`, ids `plugin:<panel id>`) — it is not added automatically |
-| panel `bottom-panel` | `components/PluginBottomPanels.tsx` | `{ editor }`; a tab strip above the status bar, the open panel above it at a height the writer drags or sets from the keyboard (remembered per device). Same open/close events as the sidebar. Nothing is drawn while no plugin has one |
-| panel `status-bar` | `components/PluginBottomPanels.tsx` (`PluginStatusBarItems`) | `{ editor }`; drawn at the end of the status bar |
-| panel `reader-gate` | `components/ReaderPage.tsx` | `{ token, status, detail, retry }`; on a reader copy's page when the server refuses it with 401 or 403 (a `reader_copy:check:open` gate), in place of core's message. `detail` is the server's; `retry(headers?)` loads the copy again, sending `headers` with this and every later request from the page. Requests also carry the site's cookies |
-| panel `reader-page` | `components/ReaderPage.tsx` | `{ token, copy }`; at the top of a reader copy's page |
-| panel `reader-copy-row` | `components/ReaderCopiesDialog.tsx` | `{ copy, refresh }`; under each copy in the writer's Reader Copies dialog. `refresh()` reloads the list |
-| `routes` | `App.tsx` | an override can replace only `/projects`, `/project/:projectId` or `/settings` |
-| `editorExtensions` | `components/ScreenplayEditor.tsx` | take effect the next time a script is opened |
-| `importers` | `utils/importScreenplay.ts` | set `binary: true` for any archive/binary format |
-| `exporters` | `components/MenuBar.tsx` (File → Export) | return `Uint8Array` or `string`; core handles the save dialog |
-| `reports` | `components/ReportsDialog.tsx`, beside `utils/scriptReports.ts` | CSV/PDF export comes for free |
-| `sceneActions` | `components/SceneDetailsPanel.tsx` | `run`, `available` and `preview` get a `PluginSceneActionContext` |
+| `menuItems` | `components/MenuBar.jsx` | `action(ctx)` gets `{ editor }`; `disabled`/`checked` may be functions of the same `ctx` |
+| panel `right-sidebar` | `components/PluginPanelTabs.jsx` | `{ editor }`; the panel and its tab strip sit side by side in a row of their own (also inside a workspace dock). Beside the page on wide screens, an overlay at ≤900px and full width at ≤480px (as the built-in side panels), under dialogs. Fill the height and scroll inside — see section 6. Open one by dispatching `new CustomEvent('plugin-panel:open', { detail: { panelId } })` on `document` (`PLUGIN_PANEL_OPEN_EVENT`), close with `'plugin-panel:close'` and the same `detail` |
+| panel `toolbar` | `components/Toolbar.jsx` | `{ editor }`; the writer places it via toolbar customisation (`components/layout/BarsTab.jsx`, ids `plugin:<panel id>`) — it is not added automatically |
+| panel `bottom-panel` | `components/PluginBottomPanels.jsx` | `{ editor }`; a tab strip above the status bar, the open panel above it at a height the writer drags or sets from the keyboard (remembered per device). Same open/close events as the sidebar. Nothing is drawn while no plugin has one |
+| panel `status-bar` | `components/PluginBottomPanels.jsx` (`PluginStatusBarItems`) | `{ editor }`; drawn at the end of the status bar |
+| panel `reader-gate` | `components/ReaderPage.jsx` | `{ token, status, detail, retry }`; on a reader copy's page when the server refuses it with 401 or 403 (a `reader_copy:check:open` gate), in place of core's message. `detail` is the server's; `retry(headers?)` loads the copy again, sending `headers` with this and every later request from the page. Requests also carry the site's cookies |
+| panel `reader-page` | `components/ReaderPage.jsx` | `{ token, copy }`; at the top of a reader copy's page |
+| panel `reader-copy-row` | `components/ReaderCopiesDialog.jsx` | `{ copy, refresh }`; under each copy in the writer's Reader Copies dialog. `refresh()` reloads the list |
+| `routes` | `App.jsx` | an override can replace only `/projects`, `/project/:projectId` or `/settings` |
+| `editorExtensions` | `components/ScreenplayEditor.jsx` | take effect the next time a script is opened |
+| `importers` | `utils/importScreenplay.js` | set `binary: true` for any archive/binary format |
+| `exporters` | `components/MenuBar.jsx` (File → Export) | return `Uint8Array` or `string`; core handles the save dialog |
+| `reports` | `components/ReportsDialog.jsx`, beside `utils/scriptReports.js` | CSV/PDF export comes for free |
+| `sceneActions` | `components/SceneDetailsPanel.jsx` | `run`, `available` and `preview` get a `PluginSceneActionContext` |
 | `grammarProviders` | the grammar extension in the editor | positions are ProseMirror positions offset by `baseOffset`; respect the `AbortSignal` |
-| add-on `settings` | `components/AddOnsSettingsSection.tsx` | `{ mode, registerSave }` — see the `PluginSettingsProps` doc comment |
+| add-on `settings` | `components/AddOnsSettingsSection.jsx` | `{ mode, registerSave }` — register a save callback for the settings panel |
 
 ---
 
@@ -385,7 +376,7 @@ backend/plugins/                 (or OPENDRAFT_PLUGINS_DIR; kept apart from
   and the app skip a plugin that needs a newer one than they offer.
 
 **How core loads them** (`backend/app/frontend_plugins.py`,
-`frontend/src/plugins/runtimeLoader.ts`): `GET /api/plugins` lists the valid
+`src/scripts/renderer/plugins/runtimeLoader.js`): `GET /api/plugins` lists the valid
 folders (anything malformed is logged and skipped) and `/plugins/<id>/…`
 serves their files — only for a plugin that list includes (not a `_` folder or
 one with a missing or broken `plugin.json`), never a hidden file or folder
@@ -406,7 +397,7 @@ the app (below) is not loaded twice.
 React, ProseMirror or i18next — two copies break hooks, editor state and
 translations. Core publishes these modules as globals, and the plugin's build
 leaves them out and reads them from there
-(`frontend/src/plugins/runtimeHost.ts`):
+(`src/scripts/renderer/plugins/runtimeHost.js`):
 
 | Import | Global |
 |---|---|
@@ -421,121 +412,79 @@ itself (react-icons, its own code). Nothing else from core is available at
 run time: import only these four `@core/…` modules, and import them
 statically (`import()` of a core module does not work in a runtime plugin).
 
-**Building one** — a Vite library build to a single IIFE script, the shared
-modules external, and the script wrapped so that loading it runs nothing
-(OD-Sidekick's `vite.runtime.config.ts`, `npm run package`, is the full
-version, with a check that fails the build on any other `@core/…` import):
+To build a runtime plugin, use a single IIFE script with the shared modules
+external. Wrap it so the host controls when registration executes. These
+are the relevant Rollup options for the runtime plugin's own build.
 
-```ts
-build: {
-  lib: { entry: 'src/register.ts', formats: ['iife'], name: 'MyPlugin', fileName: () => 'index.js', cssFileName: 'index' },
-  rollupOptions: {
-    external: (id) => SHARED.has(id),                         // the table above
-    output: {
-      globals: (id) => `__ODP_${id.replace(/[^a-zA-Z0-9]/g, '_')}`,
-      banner: `(globalThis.__OPENDRAFT_PLUGIN_QUEUE__ = globalThis.__OPENDRAFT_PLUGIN_QUEUE__ || []).push(["my-plugin", function () {`,
-      footer: '}]);',
-    },
+```js
+export default {
+  input: 'src/register.js',
+  external: (id) => SHARED.has(id), // The shared modules listed above.
+  output: {
+    file: 'index.js',
+    format: 'iife',
+    name: 'MyPlugin',
+    globals: (id) => `__ODP_${id.replace(/[^a-zA-Z0-9]/g, '_')}`,
+    banner: `(globalThis.__OPENDRAFT_PLUGIN_QUEUE__ = globalThis.__OPENDRAFT_PLUGIN_QUEUE__ || []).push(["my-plugin", function () {`,
+    footer: '}]);',
   },
-},
+};
 ```
 
 Then write `plugin.json` beside `index.js` and `index.css`, and that folder is
 the plugin.
 
-**Limits.** Runtime plugins are for the web app: the desktop and mobile apps
-have no server to load them from, and the stores do not allow code downloaded
-at run time. Ship to the apps with a build-time plugin (next section) — the
-same `src/register.ts` serves both. A runtime plugin's script runs with the
-app's full rights: install only plugins you trust.
+The web app loads runtime plugins from its server. Use the same registration
+entry in the desktop build (next section). A runtime plugin's script runs
+with the app's privileges, so install plugins you trust.
 
-### Frontend: build-time plugins (desktop, mobile, and web builds)
+### Frontend: build-time plugins
 
-Core compiles plugins from other folders into its own build when
-`OPENDRAFT_PLUGINS` names their entry modules (`frontend/vite.plugins.ts`).
-An entry is a module that calls `pluginRegistry.register(...)` when imported;
-`main.tsx` imports every entry first, through `virtual:opendraft-plugins`, so
-plugins are registered before anything renders. Unset, nothing changes.
+The Electron and web builds can compile a plugin checked out beside OpenDraft.
+Set `OPENDRAFT_PLUGINS` to one or more modules that register their plugins
+with `pluginRegistry.register(...)`. Use the platform's path delimiter
+(`:` on macOS and Linux, `;` on Windows). The build resolves relative paths
+from the repository root and loads the entries before React mounts.
 
-```bash
-# one entry; several are separated by ":" (";" on Windows)
-OPENDRAFT_PLUGINS=$PWD/../my-plugin/src/register.ts npm run dev     # in core/frontend
-OPENDRAFT_PLUGINS=$PWD/../my-plugin/src/register.ts npm run build
-OPENDRAFT_PLUGINS=$PWD/my-plugin/src/register.ts frontend/node_modules/.bin/tauri build   # in core/
+```sh
+OPENDRAFT_PLUGINS=../my-plugin/src/register.js npm start
+OPENDRAFT_PLUGINS=../my-plugin/src/register.js npm run build:web
 ```
 
-What core does for a plugin it builds in:
-
-- `@core/…` imports resolve to `frontend/src/…`.
-- Package imports (`react`, `@tiptap/pm/state`, `react-i18next` …) from the
-  plugin's files resolve from **core's** `node_modules`, as if core had made
-  them — one copy of React, ProseMirror and i18next in the bundle, whatever the
-  plugin's own folder holds. A package core does not have comes from the
-  plugin's own `node_modules` (run `npm ci` in the plugin's folder before the
-  build); one found in neither is a build warning.
-- Packages the plugin brings get the same for the packages that must be shared
-  (React, ReactDOM, `@tiptap/*`, `prosemirror-*`, i18next, react-i18next, the
-  router, Yjs): npm 7+ installs a dependency's peers, such as `react` for
-  `react-dropzone` or `@tiptap/pm` for a TipTap extension, into the plugin's
-  `node_modules`, and those imports are sent to core's copy whenever core has
-  the package. Their other imports resolve as npm installed them. A package
-  linked in with `npm link` lives outside the plugin's folder and is not
-  covered, so install it normally before a build.
-- The same resolution applies inside the plugin's **Web Workers**
-  (`new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })`):
-  core runs the resolver for worker bundles too, so a worker gets the browser
-  build of a package, not its Node one.
-- A plugin that runs models with transformers.js points it at the ONNX Runtime
-  WASM core bundles: `configureBundledOnnxWasm(env, self.location.href)` from
-  `@core/services/onnxWasm`. The package's `exports` map hides the file from a
-  plugin, and fetching it from a CDN instead would be downloading code.
-- The dev server may serve the plugin's folder (the nearest one above the
-  entry with a `package.json`).
-
-Because the same variable works with every core build command, the **desktop
-and mobile apps** get the plugin exactly like the web app: `tauri build`,
-`tauri android build` and `build-ios-device.sh` all run core's Vite build. The
-code is compiled in, never downloaded, which App Store guideline 2.5.2
-requires. OD-Sidekick's `vite.config.ts` and `scripts/build-app.sh` are the
-worked example.
-
-Official releases build OD-Sidekick in this way on every platform. Release CI
-checks it out into `build-plugins/` and sets `OPENDRAFT_PLUGINS`
-(`docs/RELEASE.md`, "Add-ons built into every platform"). A change to a core
-module Sidekick imports through `@core/…` therefore reaches the release
-build. Check it against OD-Sidekick before tagging.
-
-For unit tests outside core, resolve package imports the same way in the test
-runner (OD-Sidekick's `core.config.ts`) and use core's `src/test/setup.ts` as a
-setup file.
+- Install the plugin's own dependencies first. The build resolves
+  `@core/…` from `src/scripts/renderer` and uses OpenDraft's copies of shared
+  packages such as React, TipTap, ProseMirror, i18next and Yjs.
+- Bundle any additional workers as explicit browser modules. The built-in
+  workers and their ONNX engine are written to the installer with the other
+  static assets. The desktop build blocks network requests.
+- Build-time plugins execute as part of the renderer. Review a plugin's
+  dependencies and code before adding it to a package.
 
 ### Frontend: a separate host app
 
-A host may keep its own Vite app instead of using build-time plugins:
+A web host may keep its own browser app instead of using build-time plugins:
 
 ```
 host/
   core/                         ← OpenDraft as a git submodule
-  host-frontend/                ← Vite app: vite.config.ts, src/main.tsx, src/plugins.ts
+  host-frontend/                ← browser entry and optional plugin registration
   host-backend/                 ← FastAPI entry that imports core's app
   plugins/<id>/frontend/index.ts   ← default-exports an OpenDraftPlugin
   plugins/<id>/backend/router.py   ← exports `router` (optional)
 ```
 
-- **Alias** `@core` → `core/frontend/src`, and point `react`, `react-dom`,
+- **Alias** `@core` → `core/src/scripts/renderer`, and point `react`, `react-dom`,
   `react-router-dom`, `zustand` and `react-icons` at the host's `node_modules`.
 - **Dedupe** every TipTap, ProseMirror and Yjs package (`@tiptap/*`,
   `prosemirror-*`, `yjs`, `y-prosemirror`, `y-protocols`). With two copies,
   the editor crashes with `Cannot read properties of undefined (reading
-  'localsInner')`. The full list for Vite's `resolve.dedupe`:
+  'localsInner')`. Use one installation of these packages:
   `@tiptap/core`, `@tiptap/pm`, `@tiptap/react`, `@tiptap/starter-kit`,
   `prosemirror-state`, `prosemirror-view`, `prosemirror-model`,
   `prosemirror-transform`, `prosemirror-commands`, `prosemirror-keymap`,
   `prosemirror-history`, `prosemirror-inputrules`, `prosemirror-schema-list`,
   `prosemirror-dropcursor`, `prosemirror-gapcursor`, `prosemirror-tables`,
   `prosemirror-trailing-node`, `yjs`, `y-prosemirror`, `y-protocols`.
-- Allow Vite to serve files from the host root (`server.fs.allow`), since core
-  and plugins live outside the frontend folder.
 - **Register before render.** The entry file imports a `plugins.ts` that calls
   `pluginRegistry.register(...)` for each plugin, *then* calls
   `initStorage()` from `@core/services/api` and renders the app.
@@ -543,8 +492,8 @@ host/
   that re-exports all of it (`export * from '@core/plugins/registry'`). There must be a single
   `pluginRegistry` instance in the bundle.
 
-A separate host app does not reach the desktop or mobile apps; build-time
-plugins do.
+Use the build-time registration entry to include the plugin in the Electron
+app.
 
 ### Backend
 
@@ -562,23 +511,17 @@ catch-all route behind them and forward its hooks to core. Calling core's
 
 ## 4. Platform limits
 
-- **No Python backend in the apps.** The desktop (macOS, Windows, Linux),
-  iOS and Android builds use local SQLite through Tauri; there is no sidecar.
-  Backend routers and hooks run only on the web/server version. A plugin that
-  must work in the apps does its work in the frontend, or calls a server of
-  its own over the network (which makes it an opt-in add-on — see section 5).
-- **No other mobile platform's name in UI text.** No "Android" in text the iOS
-  or Mac app shows, and no "iOS", "iPhone" or "iPad" in text the Android app
-  shows: App Review rejects it (guideline 2.3.10). Use neutral words ("phones
-  and tablets", "the mobile app").
+- **Offline desktop.** The Electron app (macOS, Windows, Linux) stores data
+  in its local project library and blocks network requests. Desktop plugins
+  run their logic in the renderer. Backend routers and hooks run on the web
+  server.
 - Phones: don't rely on swipes from the bottom edge (they clash with the home
   gesture); reveal UI with a tap.
 - **Dragging text out of the editor** works with a mouse, but touch web views
   (phones, tablets) rarely start a drag from selected text. Give every drag a
   tap or menu equivalent.
-- **Drag and drop is HTML5 everywhere**, the desktop apps included: core turns
-  Tauri's native drag-drop handler off, so plugin drop targets receive the
-  normal `dragenter` / `dragover` / `drop` events. Files dropped on the window
+- Plugin drop targets on desktop and the web receive HTML5 `dragenter`,
+  `dragover` and `drop` events. Files dropped on the window
   arrive as `dataTransfer.files`; a drop target that takes files calls
   `preventDefault()` on the drop, or core's window-level handler imports the
   file as a script.
@@ -599,12 +542,11 @@ catch-all route behind them and forward its hooks to core. Calling core's
   default of its own (`defaultEnabled: true` on the plugin, which applies when
   the writer has made no choice and no administrator or manifest default is
   set). Set `staysOnDevice` only when nothing it handles leaves the device.
-  Sidekick, which every release builds in, sets neither: it is `optIn` with a
-  privacy statement (it makes no network requests), so it stays off until the
-  writer turns it on in Settings → Add-ons, like the other add-ons.
+  The optional Sidekick plugin sets `optIn` and uses a privacy statement.
+  Writers can turn it on in Settings → Add-ons after it is built in.
 - **Translations.** `label`/`name` is the English default. To translate, call
   `addPluginResources('<plugin-id>', { en: {...}, es: {...} })` from
-  `frontend/src/i18n` and set `labelKey: '<plugin-id>:menu.export'`. Resolve
+  `@core/i18n` and set `labelKey: '<plugin-id>:menu.export'`. Resolve
   text when rendering, never at import time (getters, as the built-in add-ons
   do), so it follows the writer's language. `addPluginResources` is safe to
   call while registering: words added before the app starts i18next are held
@@ -745,9 +687,8 @@ requestAnimationFrame(() => {
 
 ### Testing
 
-- Unit-test against core itself: a fresh `new PluginRegistry()`, core's
-  `src/test/setup.ts` as the setup file, and core's real schema from
-  `src/test/screenplaySchema.ts` (`testSchema`, `block`) for anything that
+- Unit-test with a fresh `new PluginRegistry()` and the real schema from
+  `src/scripts/renderer/test/screenplaySchema.js` (`testSchema`, `block`) for anything that
   works on `EditorState`.
 - Browsers under automation do not start a native drag of selected text from
   synthetic mouse input (WebKit and Chrome alike). Dispatch the drag events
@@ -768,26 +709,26 @@ requestAnimationFrame(() => {
 
 ## 7. Examples to copy
 
-- `frontend/src/addons/dictation/` — a complete opt-in add-on: right-sidebar
+- `src/scripts/renderer/addons/dictation/` — a complete opt-in add-on: right-sidebar
   panel, Tools menu item, settings form, translated text, per-platform privacy
   wording.
-- `frontend/src/addons/ai-assistant/` — an opt-in add-on that talks to a
+- `src/scripts/renderer/addons/ai-assistant/` — an opt-in add-on that talks to a
   server the writer chooses, with stored settings and error messages.
-- `frontend/src/plugins/registry.test.ts` and `frontend/src/plugins/addons.test.ts`
+- `src/scripts/renderer/plugins/registry.test.js` and `src/scripts/renderer/plugins/addons.test.js`
   — unit tests against a fresh `new PluginRegistry()`, including add-on
   on/off behaviour and translations.
 - **OD-Sidekick** (a sibling repo) — a complete frontend plugin built in with
   `OPENDRAFT_PLUGINS`: a right-sidebar panel that takes drops from the editor,
   a status-bar item, a Tools submenu, keyboard shortcuts, a report, an
   exporter, translations, and its data kept in the script with
-  `setDocumentData`; plus unit tests against core and desktop/mobile builds.
+  `setDocumentData`, with examples of unit and browser tests.
 
 A minimal plugin:
 
-```ts
-import { pluginRegistry, type OpenDraftPlugin } from '@core/plugins/registry';
+```js
+import { pluginRegistry } from '@core/plugins/registry';
 
-const plugin: OpenDraftPlugin = {
+const plugin = {
   id: 'word-count-report',
   name: 'Word Count Report',
   version: '0.1.0',
@@ -811,7 +752,5 @@ pluginRegistry.register(plugin);
 
 - A host app runs its own dev servers, with `/api` proxied from its frontend
   to its backend.
-- Frontend unit tests: `npx vitest run` (core uses Vitest; `npm test` in
-  `core/frontend`).
-- Before shipping, open the editor on web, desktop and at least one mobile
-  build if the plugin is meant to run there.
+- Run the Node tests with `npm test` from the repository root.
+- Validate any builds the plugin targets, including a real Electron window for desktop.

@@ -1,22 +1,15 @@
-# Only frontend/ and backend/ are needed for the Docker build.
-# Exclude everything else.
-
-# Tauri / native builds (20 GB+), all but the version the frontend reads
-# (services/appVersion.ts imports tauri.conf.json).
-src-tauri/
-electron/
+# Build the web renderer and API without local dependencies or artifacts.
 
 # Python venv (rebuilt in container)
 venv/
 
 # Node dependencies (rebuilt in container)
-frontend/node_modules
-# All but its source, which the frontend's tests type-check against.
-collab-server/*
-!collab-server/src
+node_modules
+collab-server/
 
 # Build artifacts
-frontend/dist
+src/generated
+test-results
 backend/static
 backend/dist
 backend/build

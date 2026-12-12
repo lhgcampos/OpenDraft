@@ -5,7 +5,7 @@
 // then runs the same parseDocx logic against each fixture and asserts the
 // classifier produces the expected element types.
 //
-// We use @xmldom/xmldom to provide DOMParser in Node — frontend/src/utils/
+// We use @xmldom/xmldom to provide DOMParser in Node — src/scripts/renderer/utils/
 // docxImporter.ts uses the browser DOMParser at runtime; this test runs the
 // same algorithm with the polyfill swapped in.
 //
@@ -35,7 +35,7 @@ mkdirSync(outDir, { recursive: true });
 globalThis.DOMParser = XmldomDOMParser;
 
 // =============================================================================
-// Importer logic — duplicated from frontend/src/utils/docxImporter.ts so we can
+// Importer logic — duplicated from src/scripts/renderer/utils/docxImporter.js so we can
 // run it under Node.  Keep in sync if the importer changes.
 // =============================================================================
 

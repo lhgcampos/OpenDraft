@@ -3,15 +3,15 @@
  *
  * Runs a real file through the same dispatcher File > Import uses, and prints
  * the element tree it produces. Useful for eyeballing a .fadein/.osf/.fdx from
- * the wild; the unit suite (frontend/src/utils/*.test.ts) covers the rules.
+ * the wild; the unit suite (src/scripts/renderer/utils/*.test.ts) covers the rules.
  *
- *   npx vite-node test-script/import-e2e.mjs path/to/Script.fadein
+ *   node --import ./scripts/register_renderer_tests.mjs test-script/import-e2e.mjs path/to/Script.fadein
  */
 import { DOMParser } from '@xmldom/xmldom';
 import { readFileSync } from 'node:fs';
 globalThis.DOMParser = DOMParser;
 // The editor store reads localStorage/window at module scope (see
-// frontend/src/test/setup.ts, which does the same for the unit suite).
+// src/scripts/renderer/test/setup.js, which does the same for the unit suite).
 const mem = new Map();
 globalThis.localStorage = globalThis.sessionStorage = {
   getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)),
@@ -21,14 +21,14 @@ globalThis.window = { location: { origin: 'http://localhost', href: 'http://loca
   localStorage: globalThis.localStorage, sessionStorage: globalThis.sessionStorage,
   navigator: { userAgent: 'node' }, addEventListener() {}, removeEventListener() {},
   matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) };
-const { parseScreenplayImport } = await import('../frontend/src/utils/importScreenplay.ts');
+const { parseScreenplayImport } = await import('../src/scripts/renderer/utils/importScreenplay.js');
 
 const path = process.argv[2];
 if (!path) {
-  console.error('usage: vite-node test-script/import-e2e.mjs <file>');
+  console.error('usage: node --import ./scripts/register_renderer_tests.mjs test-script/import-e2e.mjs <file>');
   process.exit(1);
 }
-const { extensionOf, isBinaryImportExtension } = await import('../frontend/src/utils/importScreenplay.ts');
+const { extensionOf, isBinaryImportExtension } = await import('../src/scripts/renderer/utils/importScreenplay.js');
 const name = path.replace(/^.*[\\/]/, '');
 const buf = readFileSync(path);
 const data = isBinaryImportExtension(extensionOf(name))

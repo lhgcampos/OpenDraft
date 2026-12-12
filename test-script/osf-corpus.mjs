@@ -6,7 +6,7 @@
  * Prints, per file, the element histogram and every warning, so a whole-file
  * mapping failure ("everything became Action") is visible at a glance.
  *
- *   npx vite-node test-script/osf-corpus.mjs [dir-or-file ...]
+ *   node --import ./scripts/register_renderer_tests.mjs test-script/osf-corpus.mjs [dir-or-file ...]
  *
  * Defaults to test-script/samples.  Pass --verbose to list every element.
  */
@@ -15,7 +15,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, extname, basename } from 'node:path';
 globalThis.DOMParser = DOMParser;
 // The editor store reads localStorage/window at module scope (see
-// frontend/src/test/setup.ts, which does the same for the unit suite).
+// src/scripts/renderer/test/setup.js, which does the same for the unit suite).
 const mem = new Map();
 globalThis.localStorage = globalThis.sessionStorage = {
   getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)),
@@ -27,7 +27,7 @@ globalThis.window = { location: { origin: 'http://localhost', href: 'http://loca
   matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) };
 
 const { parseScreenplayImport, extensionOf, isBinaryImportExtension } =
-  await import('../frontend/src/utils/importScreenplay.ts');
+  await import('../src/scripts/renderer/utils/importScreenplay.js');
 const { default: JSZip } = await import('jszip');
 
 /** The document.xml inside a .fadein archive, for the independent re-read. */

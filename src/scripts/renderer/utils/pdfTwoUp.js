@@ -1,0 +1,76 @@
+import { t } from '../i18n/index.js';
+
+/** Where one script page sits on a sheet, in PDF space (origin bottom-left). */
+
+
+/**
+ * Pair `pageCount` pages of `pageWidth` × `pageHeight` onto landscape sheets
+ * of the same paper. Each page fills half a sheet as far as it can without
+ * distortion and is centred in that half — the page's own margins are the
+ * white space round it, so nothing is lost to a printer that cannot print to
+ * the edge.
+ */
+export function twoUpLayout(pageCount, pageWidth, pageHeight) {
+  if (!(pageWidth > 0) || !(pageHeight > 0)) {
+    throw new Error(t('messages:export.twoUpPageSize'));
+  }
+  const sheetWidth = Math.max(pageWidth, pageHeight);
+  const sheetHeight = Math.min(pageWidth, pageHeight);
+  const half = sheetWidth / 2;
+  const scale = Math.min(half / pageWidth, sheetHeight / pageHeight);
+  const drawnWidth = pageWidth * scale;
+  const drawnHeight = pageHeight * scale;
+  const y = (sheetHeight - drawnHeight) / 2;
+
+  const sheets = [];
+  for (let page = 1; page <= pageCount; page += 2) {
+    const sheet = [{ page, x: (half - drawnWidth) / 2, y }];
+    if (page + 1 <= pageCount) sheet.push({ page: page + 1, x: half + (half - drawnWidth) / 2, y });
+    sheets.push(sheet);
+  }
+  return { sheetWidth, sheetHeight, scale, sheets };
+}
+
+/** A number for a content stream: short, and never in exponent form. */
+const num = (n) => String(Math.round(n * 10000) / 10000);
+
+/**
+ * Replace every page of `pdf` with landscape sheets holding two pages each.
+ * `pageWidth` and `pageHeight` are the pages' size in points, as the file was
+ * created with them.
+ */
+export function composeTwoUp(pdf, pageWidth, pageHeight) {
+  const pages = (pdf ).internal.pages;
+  const count = pdf.getNumberOfPages();
+  if (!Array.isArray(pages) || count < 1) {
+    throw new Error(t('messages:export.twoUpStructure'));
+  }
+  const streams = [];
+  for (let n = 1; n <= count; n++) {
+    const stream = pages[n];
+    if (!Array.isArray(stream)) {
+      throw new Error(t('messages:export.twoUpPageStructure', { page: n }));
+    }
+    streams.push([...(stream )]);
+  }
+
+  const layout = twoUpLayout(count, pageWidth, pageHeight);
+  for (const sheet of layout.sheets) {
+    pdf.addPage([layout.sheetWidth, layout.sheetHeight], 'landscape');
+    const target = pages[pdf.getNumberOfPages()] ;
+    for (const slot of sheet) {
+      // q … Q keeps whatever state the page leaves behind from reaching the
+      // other half of the sheet.
+      target.push('q', `${num(layout.scale)} 0 0 ${num(layout.scale)} ${num(slot.x)} ${num(slot.y)} cm`);
+      target.push(...streams[slot.page - 1]);
+      target.push('Q');
+    }
+    // A light rule down the middle, where the sheet is folded or cut.
+    const mid = num(layout.sheetWidth / 2);
+    const inset = layout.sheetHeight * 0.08;
+    target.push(`q 0.75 G 0.5 w ${mid} ${num(inset)} m ${mid} ${num(layout.sheetHeight - inset)} l S Q`);
+  }
+
+  // Back to front, so deleting a page does not renumber the ones still to go.
+  for (let n = count; n >= 1; n--) pdf.deletePage(n);
+}

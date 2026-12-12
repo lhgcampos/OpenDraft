@@ -6,7 +6,7 @@ venv/
 # Add-ons release CI checks out (build-plugins/README.md)
 /build-plugins/*
 !/build-plugins/README.md
-frontend/dist/
+/src/generated/
 collab-server/dist/
 *.tsbuildinfo
 __pycache__/
@@ -30,6 +30,7 @@ Thumbs.db
 
 # Test output
 test-script/output/
+/test-results/
 
 # Downloaded third-party sample scripts used for manual import testing.
 # Kept out of the repo on purpose: the .fadein/.osf samples come from
@@ -39,15 +40,6 @@ test-script/samples/
 # Database
 *.db
 *.sqlite3
-
-# Tauri desktop build
-src-tauri/target/
-src-tauri/binaries/
-src-tauri/sidecar/
-src-tauri/gen/android/
-# iOS project tracked in git — no tauri ios init needed in CI
-# Build artifacts excluded by src-tauri/gen/apple/.gitignore
-src-tauri/icons/icon1024.png
 
 # PyInstaller
 backend/build/
@@ -87,3 +79,6 @@ fastlane/keys/
 # Videos
 Videos/
 
+
+# Renderer build staging
+.renderer-build-*/

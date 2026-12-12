@@ -4,10 +4,10 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - 'frontend/src/**'
-      - 'frontend/index.html'
-      - 'frontend/package.json'
-      - 'frontend/package-lock.json'
+      - 'src/scripts/renderer/**'
+      - 'src/index.html'
+      - 'package.json'
+      - 'package-lock.json'
       - 'test-script/accessibility/**'
       - 'test-script/panel-popout/**'
       - 'test-script/menu-keyboard/**'
@@ -35,26 +35,25 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Install dependencies
         run: |
-          npm ci --prefix frontend
+          npm ci
           python -m pip install playwright==1.62.0
           python -m playwright install --with-deps ${{ matrix.browser }}
-      - name: Start Vite
-        working-directory: frontend
+      - name: Serve the compiled web editor
         run: |
-          npm run dev -- --host 127.0.0.1 --port 5173 > "$RUNNER_TEMP/accessibility-vite.log" 2>&1 &
+          npm run build:web -- --test-fixtures --out-dir "$RUNNER_TEMP/opendraft-web"
+          python3 -m http.server 5173 --bind 127.0.0.1 --protocol HTTP/1.1 --directory "$RUNNER_TEMP/opendraft-web" > "$RUNNER_TEMP/accessibility-web.log" 2>&1 &
           for attempt in {1..60}; do
             if curl -fsS http://127.0.0.1:5173/ > /dev/null 2>&1; then exit 0; fi
             sleep 1
           done
-          cat "$RUNNER_TEMP/accessibility-vite.log"
+          cat "$RUNNER_TEMP/accessibility-web.log"
           exit 1
       - name: Check dialogs, controls, panels, feedback and visual preferences
         env:
@@ -81,7 +80,7 @@ jobs:
         with:
           name: accessibility-browser-evidence-${{ matrix.browser }}
           path: |
-            ${{ runner.temp }}/accessibility-vite.log
+            ${{ runner.temp }}/accessibility-web.log
             ${{ runner.temp }}/accessibility-reports
             ${{ runner.temp }}/long-script-reports
             ${{ runner.temp }}/panel-popout-reports

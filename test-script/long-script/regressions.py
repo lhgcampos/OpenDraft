@@ -34,7 +34,7 @@ class LongScript(unittest.TestCase):
     def exercise(self, navigator, spellcheck):
         self.page.evaluate(
             """async config => {
-            const {screenplay}=await import('/src/test/fixtures/longScreenplay.mjs');
+            const {screenplay}=await import('/assets/browser-fixtures.js');
             testEditor.commands.setContent(screenplay(182), true);
             const state=testStore.getState();
             if(state.navigatorOpen!==config.navigator) state.toggleNavigator();
@@ -118,7 +118,7 @@ class LongScript(unittest.TestCase):
         expect(editor).to_be_focused()
 
         self.page.evaluate("""async () => {
-            window.closeUndoGroup=(await import('/src/test/fixtures/browserActions.ts')).closeUndoGroup;
+            window.closeUndoGroup=(await import('/assets/browser-fixtures.js')).closeUndoGroup;
             closeUndoGroup(testEditor);
         }""")
         probe = " undo probe"

@@ -16,7 +16,7 @@ import { dirname } from 'node:path';
 import { build } from 'esbuild';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const src = join(here, '../../frontend/src/utils/fontFile.ts');
+const src = join(here, '../../src/scripts/renderer/utils/fontFile.js');
 
 const bundled = await build({
   entryPoints: [src],

@@ -7,7 +7,7 @@
  * against what Node produced, so a DOM difference cannot hide behind green
  * tests.
  *
- *   npx vite-node test-script/osf-browser-check.mjs [outdir]
+ *   node --import ./scripts/register_renderer_tests.mjs test-script/osf-browser-check.mjs [outdir]
  *   npx http-server <outdir>        (or: python3 -m http.server -d <outdir>)
  *
  * Then open the page: it prints PASS/FAIL per file.
@@ -20,9 +20,9 @@ import { build } from 'esbuild';
 import JSZip from 'jszip';
 
 globalThis.DOMParser = DOMParser;
-const { parseOSF } = await import('../frontend/src/utils/osfParser.ts');
+const { parseOSF } = await import('../src/scripts/renderer/utils/osfParser.js');
 
-// Runs from wherever vite-node was started (usually frontend/), so anchor
+// Runs from any working directory, so anchor
 // every path to the repo root.
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = process.argv[2] || join(repoRoot, 'test-script/output/osf-browser-check');
@@ -60,7 +60,7 @@ writeFileSync(join(outDir, 'expected.json'), JSON.stringify(expected));
 await build({
   stdin: {
     contents: `
-      import { parseOSF } from '${repoRoot}/frontend/src/utils/osfParser.ts';
+      import { parseOSF } from '${repoRoot}/src/scripts/renderer/utils/osfParser.js';
       window.parseOSF = parseOSF;
     `,
     resolveDir: repoRoot,

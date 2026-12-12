@@ -7,7 +7,7 @@
  * script to FDX and reads it straight back with the shipped parser, then
  * checks the typefaces survived.
  *
- *   npx vite-node ../test-script/fdx-font-roundtrip.mjs      (from frontend/)
+ *   node test-script/fdx-font-roundtrip.mjs
  *   python3 -m http.server -d test-script/output/fdx-font-roundtrip 8097
  *
  * Then open the page, or dump it headless:
@@ -26,8 +26,8 @@ mkdirSync(outDir, { recursive: true });
 await build({
   stdin: {
     contents: `
-      import { exportFDX } from '${repoRoot}/frontend/src/utils/fdxExporter.ts';
-      import { parseFDXFull } from '${repoRoot}/frontend/src/utils/fdxParser.ts';
+      import { exportFDX } from '${repoRoot}/src/scripts/renderer/utils/fdxExporter.js';
+      import { parseFDXFull } from '${repoRoot}/src/scripts/renderer/utils/fdxParser.js';
       window.exportFDX = exportFDX;
       window.parseFDXFull = parseFDXFull;
     `,

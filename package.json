@@ -6,26 +6,211 @@
   "author": "Proteus Technologies Private Limited",
   "license": "MIT",
   "private": true,
-  "main": "electron/main.cjs",
+  "main": "src/main.js",
   "engines": {
     "node": ">=24.10"
   },
   "scripts": {
-    "bootstrap": "npm ci --prefix frontend",
-    "build:renderer": "npm run build --prefix frontend -- --mode desktop",
-    "prestart": "npm run build:renderer",
-    "start": "electron .",
-    "test": "npm run test --prefix frontend && node --test electron/*.test.cjs",
-    "test:desktop": "playwright test -c electron/playwright.config.cjs",
-    "build:mac": "node electron/package-desktop.cjs mac",
-    "build:win": "node electron/package-desktop.cjs win"
+    "prestart": "node scripts/build_renderer_assets.cjs",
+    "start": "node scripts/start_opendraft_dev.cjs .",
+    "build:renderer": "node scripts/build_renderer_assets.cjs",
+    "build:web": "node scripts/build_renderer_assets.cjs --web",
+    "test": "node --experimental-test-module-mocks --import ./scripts/register_renderer_tests.mjs --test --test-concurrency=8 \"src/**/*.test.js\" \"src/**/*.test.cjs\"",
+    "e2e:local": "node scripts/run-playwright-e2e.cjs",
+    "e2e:local:headed": "node scripts/run-playwright-e2e.cjs --headed",
+    "test:desktop": "node scripts/run-playwright-e2e.cjs --headed",
+    "dist:mac:arm64:temp": "node scripts/build_temporary_mac_dmg.cjs",
+    "dist:mac:arm64:unpacked": "node scripts/build_desktop_distribution.cjs mac-dir",
+    "dist:win:unpacked": "node scripts/build_desktop_distribution.cjs win-dir"
   },
   "dependencies": {
     "fontkit": "2.0.4"
   },
   "devDependencies": {
-    "@playwright/test": "1.66.0",
+    "@babel/parser": "7.29.0",
+    "@dnd-kit/core": "6.3.1",
+    "@dnd-kit/sortable": "10.0.0",
+    "@dnd-kit/utilities": "3.2.2",
+    "@hocuspocus/provider": "3.4.4",
+    "@huggingface/transformers": "3.8.1",
+    "@sinonjs/fake-timers": "15.0.0",
+    "@tiptap/core": "2.27.2",
+    "@tiptap/extension-collaboration": "2.27.2",
+    "@tiptap/extension-collaboration-cursor": "2.26.2",
+    "@tiptap/extension-color": "2.27.2",
+    "@tiptap/extension-document": "2.27.2",
+    "@tiptap/extension-dropcursor": "2.27.2",
+    "@tiptap/extension-font-family": "2.27.2",
+    "@tiptap/extension-gapcursor": "2.27.2",
+    "@tiptap/extension-hard-break": "2.27.2",
+    "@tiptap/extension-highlight": "2.27.2",
+    "@tiptap/extension-history": "2.27.2",
+    "@tiptap/extension-paragraph": "2.27.2",
+    "@tiptap/extension-placeholder": "2.27.2",
+    "@tiptap/extension-strike": "2.27.2",
+    "@tiptap/extension-subscript": "2.27.2",
+    "@tiptap/extension-superscript": "2.27.2",
+    "@tiptap/extension-text": "2.27.2",
+    "@tiptap/extension-text-align": "2.27.2",
+    "@tiptap/extension-text-style": "2.27.2",
+    "@tiptap/extension-underline": "2.27.2",
+    "@tiptap/pm": "2.27.2",
+    "@tiptap/react": "2.27.2",
+    "@tiptap/starter-kit": "2.27.2",
+    "@xmldom/xmldom": "0.9.10",
+    "axe-core": "4.14.0",
+    "bidi-js": "1.1.0",
+    "docx": "9.6.1",
+    "dompurify": "3.5.1",
     "electron": "45.7.0",
-    "electron-builder": "26.18.0"
+    "electron-builder": "26.18.0",
+    "esbuild": "0.27.7",
+    "expect": "30.2.0",
+    "harfbuzzjs": "0.10.3",
+    "harper.js": "2.0.0",
+    "i18next": "26.7.1",
+    "jest-mock": "30.2.0",
+    "js-yaml": "4.3.2",
+    "jspdf": "4.2.1",
+    "jszip": "3.10.1",
+    "kokoro-js": "1.2.1",
+    "pdfjs-dist": "5.4.624",
+    "playwright": "1.66.0",
+    "postcss": "8.5.8",
+    "postcss-rtlcss": "6.0.0",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "react-i18next": "17.1.12",
+    "react-icons": "5.6.0",
+    "react-router-dom": "7.13.2",
+    "recharts": "3.8.1",
+    "retext-english": "5.0.0",
+    "retext-indefinite-article": "5.0.0",
+    "retext-intensify": "7.0.0",
+    "retext-passive": "5.0.0",
+    "retext-redundant-acronyms": "5.0.0",
+    "retext-repeated-words": "5.0.0",
+    "retext-simplify": "8.0.0",
+    "retext-stringify": "4.0.0",
+    "typo-js": "1.3.1",
+    "unified": "11.0.5",
+    "y-prosemirror": "1.3.7",
+    "y-protocols": "1.0.7",
+    "yjs": "13.6.30",
+    "zustand": "5.0.12"
+  },
+  "build": {
+    "appId": "com.proteus.opendraft.electron",
+    "productName": "OpenDraft",
+    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+    "npmRebuild": false,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "package.json",
+      "src/**/*",
+      "!src/scripts/renderer/**",
+      "!**/*.test.*",
+      "!**/test-fixtures/**",
+      "!**/__tests__/**",
+      "resources/icons/**/*",
+      "LICENSE"
+    ],
+    "mac": {
+      "icon": "resources/icons/opendraft.icns",
+      "identity": "-",
+      "category": "public.app-category.productivity",
+      "target": [
+        "dmg"
+      ],
+      "extendInfo": {
+        "CFBundleDevelopmentRegion": "en",
+        "CFBundleLocalizations": [
+          "en",
+          "es",
+          "fr",
+          "pt",
+          "ru",
+          "tr",
+          "ar",
+          "fa",
+          "hi",
+          "ur",
+          "mr",
+          "gu",
+          "te",
+          "ta",
+          "or",
+          "pa",
+          "ml",
+          "kn",
+          "bn"
+        ]
+      },
+      "fileAssociations": [
+        {
+          "ext": "odraft",
+          "name": "OpenDraft Screenplay",
+          "role": "Editor",
+          "rank": "Owner"
+        },
+        {
+          "ext": "fdx",
+          "name": "Final Draft Screenplay",
+          "role": "Editor",
+          "rank": "Alternate"
+        },
+        {
+          "ext": "fountain",
+          "name": "Fountain Screenplay",
+          "role": "Editor",
+          "rank": "Alternate"
+        },
+        {
+          "ext": "fadein",
+          "name": "Fade In Screenplay",
+          "role": "Editor",
+          "rank": "Alternate"
+        },
+        {
+          "ext": "highland",
+          "name": "Highland Screenplay",
+          "role": "Editor",
+          "rank": "Alternate"
+        },
+        {
+          "ext": "wdz",
+          "name": "WriterDuet Screenplay",
+          "role": "Editor",
+          "rank": "Alternate"
+        },
+        {
+          "ext": "celtx",
+          "name": "Celtx Project",
+          "role": "Editor",
+          "rank": "Alternate"
+        },
+        {
+          "ext": "osf",
+          "name": "Open Screenplay Format",
+          "role": "Editor",
+          "rank": "Alternate"
+        }
+      ]
+    },
+    "win": {
+      "icon": "resources/icons/opendraft.ico",
+      "target": [
+        "dir"
+      ],
+      "fileAssociations": [
+        {
+          "ext": "odraft",
+          "name": "OpenDraft.Screenplay",
+          "description": "OpenDraft Screenplay"
+        }
+      ]
+    }
   }
 }

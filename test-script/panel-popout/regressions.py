@@ -2,7 +2,7 @@
 
     python test-script/panel-popout/regressions.py
 
-The app is the real one: the built frontend/dist (served to the browser by
+The app is the real one: the built dist/web (served to the browser by
 Playwright's request interception: no server is started), or a running dev
 server when OPENDRAFT_TEST_URL is set, as CI does. No backend or account is
 needed; the few signed-out startup reads are answered here.
@@ -32,7 +32,7 @@ from pathlib import Path
 from playwright.sync_api import Page, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
-DIST = ROOT / "frontend" / "dist"
+DIST = ROOT / "dist" / "web"
 ORIGIN = "http://opendraft.test"
 URL = os.environ.get("OPENDRAFT_TEST_URL", "").rstrip("/") or ORIGIN
 OUTPUT = Path(os.environ.get("OPENDRAFT_PANEL_OUTPUT", ROOT / "test-script/output/panel-popout"))
@@ -170,7 +170,7 @@ def run() -> int:
         else:
             browser = playwright.chromium.launch(
                 executable_path=os.environ.get("OPENDRAFT_CHROMIUM") or None, args=["--no-sandbox"])
-        context = browser.new_context(viewport={"width": 1440, "height": 960})
+        context = browser.new_context(locale="en-US", viewport={"width": 1440, "height": 960})
         errors: list[str] = []
         step = lambda: results[-1][1] if results else "startup"  # noqa: E731
         context.on("page", lambda p: p.on("pageerror", lambda e: errors.append(f"{p.url} after '{step()}': {e}")))

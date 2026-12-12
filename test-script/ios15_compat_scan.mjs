@@ -1,4 +1,4 @@
-// Scan the built frontend (frontend/dist/assets/*.js) for syntax and APIs that
+// Scan the built frontend (dist/web/assets) for syntax and APIs that
 // iOS 15's WKWebView (Safari 15.0) cannot run.
 //
 //   node test-script/ios15_compat_scan.mjs [distDir]
@@ -14,20 +14,13 @@
 //   Promise.withResolvers, AbortSignal.timeout, Array.fromAsync.
 //
 // Exits 1 when a chunk loaded at startup would not load on Safari 15 (CI runs
-// this after `npm run build` in .github/workflows/test.yml).
+// this after `npm run build:web` in .github/workflows/test.yml).
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { parse } from '@babel/parser';
 
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const require = createRequire(path.join(root, 'frontend', 'package.json'));
-let acorn;
-try {
-  acorn = require('acorn');
-} catch (e) {
-  console.error('acorn not found under frontend/node_modules:', e.message);
-  process.exit(2);
-}
+const root = fileURLToPath(new URL('../', import.meta.url));
 // Minimal full-tree walk (acorn-walk is not installed).
 const walk = {
   full(node, cb) {
@@ -46,9 +39,9 @@ const walk = {
   },
 };
 
-const dist = path.resolve(process.argv[2] || path.join(root, 'frontend', 'dist', 'assets'));
+const dist = path.resolve(process.argv[2] || path.join(root, 'dist', 'web', 'assets'));
 if (!fs.existsSync(dist)) {
-  console.error(`No build at ${dist} — run "cd frontend && npm run build" first.`);
+  console.error(`No build at ${dist} — run "npm run build:web" first.`);
   process.exit(2);
 }
 
@@ -74,15 +67,15 @@ const isLookbehind = (p) => /\(\?<[=!]/.test(p);
 const results = [];
 let parseFailures = 0;
 
-for (const file of fs.readdirSync(dist).filter((f) => /\.m?js$/.test(f)).sort()) {
+for (const file of fs.readdirSync(dist, { recursive: true }).filter((f) => /\.m?js$/.test(f)).sort()) {
   const code = fs.readFileSync(path.join(dist, file), 'utf8');
   const hits = [];
   let ast;
   try {
-    ast = acorn.parse(code, { ecmaVersion: 'latest', sourceType: 'module', allowHashBang: true });
+    ast = parse(code, { sourceType: 'module', plugins: ['estree'] });
   } catch (e) {
     parseFailures += 1;
-    hits.push(`PARSE FAILED in acorn: ${e.message}`);
+    hits.push(`PARSE FAILED: ${e.message}`);
   }
   if (ast) {
     walk.full(ast, (node) => {
@@ -124,6 +117,6 @@ for (const r of results) {
 // API list are reported only: the APIs are polyfilled in index.html.
 const blocking = results.filter((r) => r.startup
   && r.hits.some((h) => h.startsWith('SYNTAX') || h.startsWith('RUNTIME') || h.startsWith('PARSE')));
-console.log(`\n${results.length} chunk(s) with findings; ${blocking.length} startup chunk(s) that would not load on Safari 15; ${parseFailures} acorn parse failure(s).`);
+console.log(`\n${results.length} chunk(s) with findings; ${blocking.length} startup chunk(s) that would not load on Safari 15; ${parseFailures} parse failure(s).`);
 for (const r of blocking) console.log(`  FAIL ${r.file}`);
 process.exit(blocking.length ? 1 : 0);

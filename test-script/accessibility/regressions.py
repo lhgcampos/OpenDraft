@@ -19,7 +19,7 @@ spec.loader.exec_module(fixture)
 
 
 class Accessibility(unittest.TestCase):
-    # Reuse the existing synthetic script and Vite module fixtures, not real files.
+    # Reuse the existing synthetic script and browser fixtures.
     setUp = fixture.MenuKeyboard.setUp
     start_page = fixture.MenuKeyboard.start_page
     tearDown = fixture.MenuKeyboard.tearDown
@@ -47,7 +47,7 @@ class Accessibility(unittest.TestCase):
 
     def audit(self):
         self.page.add_script_tag(
-            path=str(ROOT / "frontend/node_modules/axe-core/axe.min.js")
+            path=str(ROOT / "node_modules/axe-core/axe.min.js")
         )
         report = self.page.evaluate("""async () => {
             const result=await axe.run(document, {runOnly: {type:'tag',
@@ -686,7 +686,7 @@ class Accessibility(unittest.TestCase):
 
     def test_pdf_import_review_keyboard_selection_and_cancel_preserves_script(self):
         self.page.evaluate("""async () => {
-            const {reviewPdfImport}=await import('/src/utils/pdfImportReview.ts');
+            const {reviewPdfImport}=await import('/assets/browser-fixtures.js');
             window.beforeImport=testEditor.state.doc;
             window.reviewResult='pending';
             reviewPdfImport('synthetic.pdf',{title:'',warnings:[],doc:{type:'doc',content:[
@@ -853,8 +853,7 @@ class Accessibility(unittest.TestCase):
 
     def test_toast_timers_pause_for_hover_and_focus_and_body_click_dismisses(self):
         self.page.evaluate("""async () => {
-            const url=performance.getEntriesByType('resource').find(e=>new URL(e.name).pathname==='/src/components/Toast.tsx').name;
-            window.testToast=(await import(url)).showToast;
+            window.testToast=(await import('/assets/browser-fixtures.js')).showToast;
         }""")
         self.page.clock.install()
         self.page.evaluate(
@@ -969,8 +968,7 @@ class Accessibility(unittest.TestCase):
 
     def test_native_modal_portals_follow_opening_order(self):
         result = self.page.evaluate("""async () => {
-            const url=performance.getEntriesByType('resource').find(e=>new URL(e.name).pathname==='/src/utils/modalAccessibility.ts').name;
-            const {registerModal,modalPortalContainer}=await import(url);
+            const {registerModal,modalPortalContainer}=await import('/assets/browser-fixtures.js');
             const earlier=document.createElement('dialog'), later=document.createElement('dialog');
             earlier.setAttribute('aria-label','Earlier synthetic dialog');
             later.setAttribute('aria-label','Later synthetic dialog');
@@ -1045,8 +1043,7 @@ class Accessibility(unittest.TestCase):
         native = self.page.locator("dialog[open]")
         expect(native).to_be_visible()
         self.page.evaluate("""async () => {
-            const url=performance.getEntriesByType('resource').find(e=>new URL(e.name).pathname==='/src/components/Toast.tsx').name;
-            (await import(url)).showToast('Synthetic native notification');
+            (await import('/assets/browser-fixtures.js')).showToast('Synthetic native notification');
         }""")
         expect(
             native.get_by_role("status").filter(
@@ -1154,8 +1151,7 @@ class Accessibility(unittest.TestCase):
 
     def test_feedback_live_regions_keyboard_dismiss_and_no_typing_chatter(self):
         self.page.evaluate("""async () => {
-            const url=performance.getEntriesByType('resource').find(e=>new URL(e.name).pathname==='/src/components/Toast.tsx').name;
-            window.testToast=(await import(url)).showToast;
+            window.testToast=(await import('/assets/browser-fixtures.js')).showToast;
             testToast('Synthetic export complete','success');
             testToast('Synthetic download failed','error');
         }""")
@@ -1190,12 +1186,7 @@ class Accessibility(unittest.TestCase):
         self.page.evaluate("""async () => {
             delete HTMLElement.prototype.inert;
             delete Array.prototype.at;
-            const resource=path=>performance.getEntriesByType('resource').find(e=>new URL(e.name).pathname===path).name;
-            const ReactModule=await import(resource('/node_modules/.vite/deps/react.js'));
-            const React=ReactModule.default ?? ReactModule;
-            const DOM=await import(resource('/node_modules/.vite/deps/react-dom_client.js'));
-            const createRoot=DOM.createRoot ?? DOM.default.createRoot;
-            const {ModalOverlay}=await import(resource('/src/components/ModalOverlay.tsx'));
+            const {React,createRoot,ModalOverlay}=await import('/assets/browser-fixtures.js');
             const host=document.createElement('div');document.body.append(host);
             const e=React.createElement;
             function Fixture() {

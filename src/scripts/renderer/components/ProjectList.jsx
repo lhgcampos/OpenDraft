@@ -1,0 +1,957 @@
+import { onlineServicesEnabled } from '../services/onlinePolicy.js';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { ModalOverlay } from './ModalOverlay.jsx';
+import { useNavigate } from 'react-router-dom';
+import { Trans, useTranslation } from 'react-i18next';
+import { compareText, formatDate as formatDateLocale } from '../i18n/format.js';
+import { t as translate } from '../i18n/index.js';
+import {
+  DndContext,
+  closestCenter,
+  PointerSensor,
+  useSensor,
+  useSensors,
+} from '@dnd-kit/core';
+
+import {
+  SortableContext,
+  useSortable,
+  rectSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import { FaCloud, FaDesktop, FaArrowLeft, FaFolder, FaUserFriends, FaFileArchive } from 'react-icons/fa';
+import { api, ApiError } from '../services/api.js';
+import { cloudApi } from '../services/cloudApi.js';
+import { offlineCloud } from '../services/offlineCloud.js';
+import { forgetLastSessionFor } from '../services/lastSession.js';
+import { activeCloudCounterparts } from '../services/deviceProjectSync.js';
+import { isWeb, isDesktopApp } from '../services/platform.js';
+import { getApiBase } from '../config.js';
+import { useProjectStore } from '../stores/projectStore.js';
+import { useSettingsStore } from '../stores/settingsStore.js';
+
+import { cloudZipImportClient, importProjectFromZip } from '../utils/zipImport.js';
+import { showToast } from './Toast.jsx';
+
+import { useGoBack } from '../hooks/useGoBack.js';
+import {
+  LINKED_FILE_FORMATS, LINKED_FORMAT_LABELS, normalizeLinkedFormat, projectFolderName,
+} from '../utils/linkedFileFormat.js';
+import Select from './Select.jsx';
+import ProjectScreen from './ProjectScreen.jsx';
+import { forgetDeviceSyncStatus } from '../services/deviceProjectSync.js';
+
+/** The folder a project is kept in on disk (issue #135), or null. */
+function folderOf(project) {
+  const f = project.properties?.folder_path;
+  return typeof f === 'string' && f.trim() ? f : null;
+}
+
+function joinFolder(dir, name) {
+  const sep = dir.includes('\\') && !dir.includes('/') ? '\\' : '/';
+  return `${dir.replace(/[/\\]+$/, '')}${sep}${name}`;
+}
+
+
+/** Web is always cloud; the toggle would be misleading. */
+const WEB_ONLY_CLOUD = isWeb();
+
+const ITEM_COLORS = [
+  '#e06060', '#e89b4f', '#f4d35e', '#6abf69',
+  '#4a9eff', '#6fa8dc', '#b58ee0', '#9370DB',
+  '#e06c9f', '#d4a373', '#95a5a6', '',
+];
+
+
+const SortableCard = ({
+  project,
+  sortKey,
+  source,
+  onNavigate,
+  onPin,
+  onColor,
+  onDelete,
+  onRename,
+  formatDate,
+}) => {
+  const { t } = useTranslation(['projects', 'common']);
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: project.id, disabled: sortKey !== 'custom' || !!project.shared });
+  // A project someone shared with you: its name, colour, pin and order are
+  // the owner's, so only opening it is offered here.
+  const shared = project.shared;
+
+  const [showColorPicker, setShowColorPicker] = useState(false);
+  const [showActions, setShowActions] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [editName, setEditName] = useState(project.name);
+  const cardRef = useRef(null);
+
+  // Close the actions dropdown when clicking outside the card. Without this,
+  // the menu stays open as the user moves around the page.
+  React.useEffect(() => {
+    if (!showActions) return;
+    const handler = (e) => {
+      if (cardRef.current && !cardRef.current.contains(e.target )) {
+        setShowActions(false);
+      }
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [showActions]);
+
+  const handleRenameSubmit = () => {
+    const trimmed = editName.trim();
+    if (trimmed && trimmed !== project.name) {
+      onRename(project.id, trimmed);
+    } else {
+      setEditName(project.name);
+    }
+    setEditing(false);
+  };
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.5 : 1,
+    zIndex: isDragging ? 100 : undefined,
+  };
+
+  return (
+    <div
+      ref={(node) => { setNodeRef(node); cardRef.current = node; }}
+      style={style}
+      className={`project-card${project.pinned ? ' pinned' : ''}`}
+    >
+      {/* Color stripe */}
+      {project.color && (
+        <div
+          className="project-card-color-stripe"
+          style={{ backgroundColor: project.color }}
+        />
+      )}
+
+      {/* Drag handle */}
+      {sortKey === 'custom' && !shared && (
+        <div className="drag-handle" {...attributes} {...listeners} title={t('list.dragToReorder')}>
+          &#x2630;
+        </div>
+      )}
+
+      {/* Card body — clicking navigates, double-click name to rename */}
+      <div className="project-card-body" onClick={() => !editing && onNavigate(project.id)}>
+        {editing ? (
+          <input
+            className="inline-rename-input"
+            value={editName}
+            onChange={(e) => setEditName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') handleRenameSubmit();
+              if (e.key === 'Escape') { setEditName(project.name); setEditing(false); }
+            }}
+            onBlur={handleRenameSubmit}
+            onClick={(e) => e.stopPropagation()}
+            autoFocus
+          />
+        ) : (
+          <div
+            className="project-card-name"
+            onDoubleClick={(e) => { if (shared) return; e.stopPropagation(); setEditing(true); setEditName(project.name); }}
+            title={shared ? undefined : t('list.doubleClickRename')}
+          >
+            {project.name}
+          </div>
+        )}
+        <div className="project-card-meta">
+          <span>
+            {t('list.screenplays', { count: project.script_count })}
+          </span>
+          <span className="project-card-dot">&middot;</span>
+          {shared ? (
+            <span
+              className="source-badge source-badge--shared"
+              title={t('list.sharedTitle', { name: shared.owner_name, role: t(`list.sharedRole.${shared.role}`) })}
+            >
+              <FaUserFriends /> <bdi>{t('list.sharedBadge', { name: shared.owner_name })}</bdi>
+              <span className="project-card-dot">&middot;</span>
+              {t(`list.sharedRole.${shared.role}`)}
+            </span>
+          ) : source === 'local' && folderOf(project) ? (
+            <span className="source-badge source-badge--local" title={t('list.savedTo', { folder: folderOf(project) })}>
+              <FaFolder /> {t('list.folderBadge')}
+            </span>
+          ) : (
+            <span
+              className={`source-badge source-badge--${source}`}
+              title={source === 'cloud' ? t('list.storedCloud') : t('list.storedLocal')}
+            >
+              {source === 'cloud' ? <FaCloud /> : <FaDesktop />}
+              {source === 'cloud' ? t('list.cloudBadge') : t('list.localBadge')}
+            </span>
+          )}
+        </div>
+        <div className="project-card-meta">
+          <span>{t('list.created', { date: formatDate(project.created_at) })}</span>
+          <span className="project-card-dot">&middot;</span>
+          <span>{t('list.modified', { date: formatDate(project.updated_at) })}</span>
+        </div>
+      </div>
+
+      {/* Action buttons */}
+      {!shared && (
+        <div className="project-card-actions">
+          <button
+            className={`card-action-btn pin-btn${project.pinned ? ' active' : ''}`}
+            onClick={(e) => { e.stopPropagation(); onPin(project.id, !project.pinned); }}
+            title={project.pinned ? t('list.unpin') : t('list.pin')}
+          >
+            &#x1F4CC;
+          </button>
+          <button
+            className="card-action-btn color-btn"
+            onClick={(e) => { e.stopPropagation(); setShowColorPicker(!showColorPicker); }}
+            title={t('list.setColor')}
+          >
+            <span
+              className="color-dot"
+              style={{ backgroundColor: project.color || '#666' }}
+            />
+          </button>
+          <button
+            className="card-action-btn more-btn"
+            onClick={(e) => { e.stopPropagation(); setShowActions((v) => !v); }}
+            title={t('list.moreActions')}
+            aria-haspopup="menu"
+            aria-expanded={showActions}
+          >
+            &#x22EE;
+          </button>
+        </div>
+      )}
+
+      {/* Actions dropdown — Rename and Delete are reachable regardless of
+          whether the project has scripts. Confirmation for non-empty
+          projects is handled by the parent's pendingDelete dialog. */}
+      {showActions && !shared && (
+        <div className="script-actions-dropdown script-card-dropdown" onClick={(e) => e.stopPropagation()} role="menu">
+          <div
+            className="dropdown-item"
+            role="menuitem"
+            onClick={() => { setShowActions(false); setEditing(true); setEditName(project.name); }}
+          >
+            {t('common:rename')}
+          </div>
+          <div className="dropdown-separator" />
+          <div
+            className="dropdown-item dropdown-item-danger"
+            role="menuitem"
+            onClick={() => { setShowActions(false); onDelete(project.id); }}
+          >
+            {t('common:delete')}
+          </div>
+        </div>
+      )}
+
+      {/* Color picker dropdown */}
+      {showColorPicker && (
+        <div className="color-picker-dropdown" onClick={(e) => e.stopPropagation()}>
+          {ITEM_COLORS.map((c) => (
+            <button
+              key={c || 'none'}
+              className={`color-picker-swatch${project.color === c ? ' selected' : ''}`}
+              style={{ backgroundColor: c || '#555' }}
+              onClick={() => { onColor(project.id, c); setShowColorPicker(false); }}
+              title={c || t('list.noColor')}
+            >
+              {!c && <span className="color-none-x">&#x2715;</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ── Main component ───────────────────────────────────────────────────────
+
+const ProjectList = () => {
+  const { t } = useTranslation(['projects', 'common', 'toolbar']);
+  const navigate = useNavigate();
+  const goBack = useGoBack();
+  const [projects, setProjects] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [showNewDialog, setShowNewDialog] = useState(false);
+  const [newProjectName, setNewProjectName] = useState('');
+  const [creating, setCreating] = useState(false);
+  // Where a new local project is kept (desktop, issue #135): the library, or a
+  // folder on disk. `newFolderPicked` is a folder the writer chose outright —
+  // an existing "MyFilm/scripts", say — rather than one named after the project.
+  const defaultProjectFolder = useSettingsStore((s) => s.defaultProjectFolder);
+  const defaultFileFormat = useSettingsStore((s) => s.defaultFileFormat);
+  const canUseFolders = isDesktopApp();
+  const [newLocation, setNewLocation] = useState('library');
+  const [newFolderPicked, setNewFolderPicked] = useState(null);
+  const [newFileFormat, setNewFileFormat] = useState('odraft');
+  const [source, setSource] = useState(() => {
+    if (!onlineServicesEnabled()) return 'local';
+    if (WEB_ONLY_CLOUD) return 'cloud';
+    return ((localStorage.getItem('opendraft:projectSource') ) || 'local');
+  });
+  const [sortKey, setSortKey] = useState(() => {
+    return (localStorage.getItem('opendraft:projectSort') ) || 'custom';
+  });
+  const [pendingDeleteId, setPendingDeleteId] = useState(null);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  const accessToken = useSettingsStore((s) => s.collabAuth.accessToken);
+  const cloudUserId = useSettingsStore((s) => s.collabAuth.user?.id);
+  const authVerified = useSettingsStore((s) => s.authVerified);
+  const signedIn = Boolean(accessToken && authVerified);
+  const canBrowseCloud = signedIn || (!WEB_ONLY_CLOUD && !!accessToken && !!cloudUserId);
+  const syncCloudProjects = useProjectStore((s) => s.syncCloudProjects);
+  const markCloudProject = useProjectStore((s) => s.markCloudProject);
+  const unmarkCloudProject = useProjectStore((s) => s.unmarkCloudProject);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+  );
+
+  // Persist the chosen tab so reopening the app remembers what the user was
+  // browsing last. Web stays locked to 'cloud' so we don't clobber that.
+  useEffect(() => {
+    if (!WEB_ONLY_CLOUD) {
+      try { localStorage.setItem('opendraft:projectSource', source); } catch { /* ignore */ }
+    }
+  }, [source]);
+
+  const fetchProjects = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      // A native saved session can still browse its cached library before
+      // the server has verified the token at startup.
+      if (source === 'cloud' && !canBrowseCloud) {
+        setProjects([]);
+        setLoading(false);
+        return;
+      }
+      const client = source === 'cloud' ? offlineCloud : api;
+      let projectList = await client.listProjects();
+      // Keep the cloud-project marker set in sync with what the server
+      // currently returns. ProjectView reads this to dispatch reads/writes
+      // to cloudApi.
+      if (source === 'cloud') {
+        if (useSettingsStore.getState().collabAuth.user?.id !== cloudUserId) return;
+        syncCloudProjects(projectList.map((p) => p.id));
+        const counterparts = await activeCloudCounterparts().catch(() => new Set());
+        projectList = projectList.filter(p => !counterparts.has(p.id));
+      }
+      const withCounts = await Promise.all(
+        projectList.map(async (p) => {
+          try {
+            const scripts = await client.listScripts(p.id);
+            return { ...p, script_count: scripts.length };
+          } catch {
+            return { ...p, script_count: 0 };
+          }
+        }),
+      );
+      if (source !== 'cloud' || useSettingsStore.getState().collabAuth.user?.id === cloudUserId) setProjects(withCounts);
+    } catch (err) {
+      if (source === 'cloud' && useSettingsStore.getState().collabAuth.user?.id !== cloudUserId) return;
+      setProjects([]);
+      setErrorMsg(err instanceof Error ? err.message : t('list.loadFailed'));
+    }
+    setLoading(false);
+  }, [source, canBrowseCloud, cloudUserId, syncCloudProjects]);
+
+  useEffect(() => {
+    fetchProjects();
+  }, [fetchProjects]);
+
+  useEffect(() => {
+    localStorage.setItem('opendraft:projectSort', sortKey);
+  }, [sortKey]);
+
+  // ── Sorting ──
+
+  const { pinnedProjects, unpinnedProjects } = React.useMemo(() => {
+    const list = [...projects];
+
+    const compareFn = (a, b) => {
+      switch (sortKey) {
+        case 'name':
+          return compareText(a.name, b.name);
+        case 'created':
+          return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+        case 'updated':
+          return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
+        case 'color':
+          return (a.color || 'zzz').localeCompare(b.color || 'zzz');
+        case 'custom':
+        default:
+          return a.sort_order - b.sort_order;
+      }
+    };
+
+    // Pinned items sorted by sort_order only, unpinned by user-selected sort
+    const pinned = list.filter((p) => p.pinned).sort((a, b) => a.sort_order - b.sort_order);
+    const unpinned = list.filter((p) => !p.pinned).sort(compareFn);
+    return { pinnedProjects: pinned, unpinnedProjects: unpinned };
+  }, [projects, sortKey]);
+
+  const allSortedProjects = React.useMemo(
+    () => [...pinnedProjects, ...unpinnedProjects],
+    [pinnedProjects, unpinnedProjects],
+  );
+
+  // ── Handlers ──
+
+  /** All mutations route through whichever backend currently owns this view.
+   *  Cloud view → cloudApi. Local view → api (the desktop project library). */
+  const client = source === 'cloud' ? cloudApi : api;
+
+  /** The folder a new project would be created in, or null for none chosen yet. */
+  const newProjectFolderPath = () => {
+    if (newFolderPicked) return newFolderPicked;
+    if (!defaultProjectFolder || !newProjectName.trim()) return null;
+    return joinFolder(defaultProjectFolder, projectFolderName(newProjectName.trim()));
+  };
+
+  const chooseNewProjectFolder = async () => {
+    try {
+      const lf = await import('../services/linkedFiles.js');
+      const picked = await lf.pickFolder(t('list.folderForProject'), newFolderPicked || defaultProjectFolder || undefined);
+      if (picked) {
+        setNewFolderPicked(picked);
+        setNewLocation('folder');
+      }
+    } catch (err) {
+      showToast(t('list.pickerFailed', { error: err instanceof Error ? err.message : String(err) }), 'error');
+    }
+  };
+
+  const handleCreateProject = async () => {
+    if (!newProjectName.trim()) return;
+    if (source === 'cloud' && !signedIn) {
+      window.dispatchEvent(new CustomEvent('opendraft:auth-required'));
+      return;
+    }
+    setCreating(true);
+    try {
+      const folder = newProjectFolderPath();
+      if (source === 'local' && newLocation === 'folder') {
+        if (!folder) {
+          showToast(t('list.chooseFolderFirst'), 'error');
+          setCreating(false);
+          return;
+        }
+        const lf = await import('../services/linkedFiles.js');
+        const { project, scan } = await lf.createProjectInFolder(
+          newProjectName.trim(), folder, normalizeLinkedFormat(newFileFormat),
+        );
+        setShowNewDialog(false);
+        setNewProjectName('');
+        if (scan.added > 0) {
+          showToast(t('list.createdWithScripts', { name: project.name, count: scan.added }), 'success');
+        }
+        await fetchProjects();
+        setCreating(false);
+        return;
+      }
+      const created = await client.createProject(newProjectName.trim());
+      if (source === 'cloud') markCloudProject(created.id);
+      setShowNewDialog(false);
+      setNewProjectName('');
+      await fetchProjects();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : t('list.createFailed'), 'error');
+    }
+    setCreating(false);
+  };
+
+  const handleRename = useCallback(
+    async (id, name) => {
+      const prev = projects.find((p) => p.id === id);
+      setProjects((list) =>
+        list.map((p) => (p.id === id ? { ...p, name } : p)),
+      );
+      try {
+        await client.updateProject(id, { name });
+      } catch {
+        if (prev) {
+          setProjects((list) =>
+            list.map((p) => (p.id === id ? { ...p, name: prev.name } : p)),
+          );
+        }
+      }
+    },
+    [projects, client],
+  );
+
+  const handlePin = useCallback(
+    async (id, pinned) => {
+      setProjects((prev) =>
+        prev.map((p) => (p.id === id ? { ...p, pinned } : p)),
+      );
+      try {
+        await client.updateProject(id, { pinned });
+      } catch {
+        // revert on failure
+        setProjects((prev) =>
+          prev.map((p) => (p.id === id ? { ...p, pinned: !pinned } : p)),
+        );
+      }
+    },
+    [client],
+  );
+
+  const handleColor = useCallback(
+    async (id, color) => {
+      setProjects((prev) =>
+        prev.map((p) => (p.id === id ? { ...p, color } : p)),
+      );
+      try {
+        await client.updateProject(id, { color });
+      } catch {
+        // silently fail — color already updated visually
+      }
+    },
+    [client],
+  );
+
+  const handleDelete = useCallback((id) => {
+    setPendingDeleteId(id);
+  }, []);
+
+  const confirmDelete = useCallback(async () => {
+    if (!pendingDeleteId) return;
+    try {
+      await (source === 'cloud' ? offlineCloud : api).deleteProject(pendingDeleteId);
+      if (source === 'cloud') unmarkCloudProject(pendingDeleteId);
+      // Or the start screen keeps trying to reopen a script that went with it.
+      forgetLastSessionFor(pendingDeleteId);
+      forgetDeviceSyncStatus(pendingDeleteId);
+      showToast(t('list.deleted'), 'success');
+      await fetchProjects();
+    } catch (err) {
+      showToast(
+        t('list.deleteFailed', { error: err instanceof Error ? err.message : String(err) }),
+        'error',
+      );
+    }
+    setPendingDeleteId(null);
+  }, [pendingDeleteId, fetchProjects, source, unmarkCloudProject]);
+
+  const handleDragEnd = useCallback(
+    (event) => {
+      const { active, over } = event;
+      if (!over || active.id === over.id) return;
+
+      const oldIndex = allSortedProjects.findIndex((p) => p.id === active.id);
+      const newIndex = allSortedProjects.findIndex((p) => p.id === over.id);
+      if (oldIndex < 0 || newIndex < 0) return;
+
+      const reordered = [...allSortedProjects];
+      const [moved] = reordered.splice(oldIndex, 1);
+      reordered.splice(newIndex, 0, moved);
+
+      // Assign new sort_order values
+      const updated = reordered.map((p, i) => ({ ...p, sort_order: i }));
+      setProjects(updated);
+
+      // Persist
+      client.reorderProjects(updated.map((p) => ({ id: p.id, sort_order: p.sort_order }))).catch(() => {});
+    },
+    [allSortedProjects, client],
+  );
+
+  /** Open a project, recording that it was reached from this screen so its
+      "← Projects" control can pop back here instead of pushing a second copy
+      of this screen on top of it (issue #66). */
+  const openProject = useCallback(
+    (id) => navigate(`/project/${id}`, { state: { from: '/projects' } }),
+    [navigate],
+  );
+
+  /** Open a project zip as a new project, in whichever place this view shows:
+   *  this device, or the signed-in cloud account. The button and File both
+   *  run this. */
+  const handleImportProject = async () => {
+    const toCloud = source === 'cloud';
+    if (toCloud && !signedIn) {
+      window.dispatchEvent(new CustomEvent('opendraft:auth-required'));
+      return;
+    }
+    try {
+      const { openBinaryFile } = await import('../utils/fileOps.js');
+      const result = await openBinaryFile([
+        { name: t('list.zipArchive'), extensions: ['zip'] },
+      ]);
+      if (!result) return;
+      const res = await importProjectFromZip(
+        result.content,
+        result.name,
+        toCloud ? cloudZipImportClient() : undefined,
+      );
+      // ProjectView reads this marker to send the project's reads and writes
+      // to the cloud; set it before opening, not after the list reloads.
+      if (toCloud) markCloudProject(res.projectId);
+      await fetchProjects();
+      const problems = [];
+      if (res.failed.length > 0) {
+        problems.push(t('list.import.scriptsFailed', { count: res.failed.length, names: res.failed.join(', ') }));
+      }
+      if (res.assetsOmitted) problems.push(t('list.import.imagesOmitted'));
+      if (res.assetsFailed > 0) problems.push(t('list.import.imagesFailed', { count: res.assetsFailed }));
+      if (!res.propertiesRestored) problems.push(t('list.import.propertiesFailed'));
+      if (problems.length > 0) {
+        showToast(t('list.import.withProblems', { problems: problems.join('; ') }), 'info');
+      } else {
+        showToast(t('list.import.done'), 'success');
+      }
+      openProject(res.projectId);
+    } catch (err) {
+      console.error('[ProjectList] project import failed', err);
+      // Sign-in, quota and verify-email refusals already opened their own
+      // dialog; a toast on top would only repeat it as raw text.
+      if (err instanceof ApiError && err.handled) return;
+      showToast(
+        t('list.import.failed', { error: err instanceof Error ? err.message : String(err) }),
+        'error',
+      );
+    }
+  };
+
+  const projectListFileItems = [
+    {
+      icon: <FaFileArchive />,
+      label: translate('menu:file.importProjectZip'),
+      action: () => { void handleImportProject(); },
+    },
+  ];
+
+  const formatDate = (iso) => {
+    try {
+      return formatDateLocale(iso, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      }) || iso;
+    } catch {
+      return iso;
+    }
+  };
+
+  return (
+    <ProjectScreen fileItems={projectListFileItems}>
+    <div className="project-list-page">
+      {onlineServicesEnabled() && !WEB_ONLY_CLOUD && (
+        <div className="project-source-bar" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={source === 'local'}
+            className={`project-source-tab ${source === 'local' ? 'active' : ''}`}
+            onClick={() => setSource('local')}
+          >
+            <FaDesktop /> {t('list.thisDevice')}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={source === 'cloud'}
+            className={`project-source-tab ${source === 'cloud' ? 'active' : ''}`}
+            onClick={() => setSource('cloud')}
+          >
+            <FaCloud /> {/* i18n-ignore: product name */}OpenDraft Cloud
+          </button>
+        </div>
+      )}
+
+      <div className="project-list-header">
+        {/*
+          The projects screen is a route of its own, so leaving it needs a
+          control of its own. Without one the only ways out were the browser
+          chrome, which a Tauri window does not have, and the Android hardware
+          Back button — leaving iPad users stuck here (issue #65).
+        */}
+        <button
+          type="button"
+          className="screen-back-btn"
+          onClick={goBack}
+          title={t('list.backToScreenplay')}
+          aria-label={t('list.backToScreenplay')}
+        >
+          <FaArrowLeft />
+        </button>
+        <div className="project-list-title-area">
+          <h1 className="project-list-title">{t('list.title')}</h1>
+          <span className="project-list-subtitle">
+            {source === 'cloud' ? 'OpenDraft Cloud' /* i18n-ignore: product name */ : t('list.onThisDevice')}
+            {source === 'cloud' && getApiBase() && (
+              <>
+                {' · '}
+                <span title={t('list.serverTitle')}>{getApiBase()}</span>
+              </>
+            )}
+          </span>
+        </div>
+        <div className="project-list-controls">
+          <Select
+            aria-label={t('open.sortLabel')}
+            className="sort-select"
+            value={sortKey}
+            onChange={(e) => setSortKey(e.target.value )}
+          >
+            <option value="custom">{t('list.sort.custom')}</option>
+            <option value="name">{t('common:name')}</option>
+            <option value="created">{t('list.sort.created')}</option>
+            <option value="updated">{t('list.sort.updated')}</option>
+            <option value="color">{t('list.sort.color')}</option>
+          </Select>
+          <button
+            className="project-new-btn project-secondary-btn"
+            onClick={handleImportProject}
+          >
+            {t('list.importProject')}
+          </button>
+          <button
+            className="project-new-btn"
+            onClick={() => {
+              setNewLocation(canUseFolders && source === 'local' && defaultProjectFolder ? 'folder' : 'library');
+              setNewFolderPicked(null);
+              setNewFileFormat(normalizeLinkedFormat(defaultFileFormat));
+              setShowNewDialog(true);
+            }}
+          >
+            {t('list.newProject')}
+          </button>
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="project-list-loading">{t('list.loading')}</div>
+      ) : source === 'cloud' && !canBrowseCloud ? (
+        <div className="project-list-empty">
+          <div className="project-list-empty-icon">&#9729;</div>
+          <div>{t('list.signInPrompt')}</div>
+        </div>
+      ) : errorMsg ? (
+        <div className="project-list-empty">
+          <div className="project-list-empty-icon">&#9888;</div>
+          <div>{errorMsg}</div>
+        </div>
+      ) : projects.length === 0 ? (
+        <div className="project-list-empty">
+          <div className="project-list-empty-icon">&#128209;</div>
+          <div>
+            {source === 'cloud'
+              ? (WEB_ONLY_CLOUD
+                  ? t('list.empty')
+                  : t('list.emptyCloud'))
+              : t('list.empty')}
+          </div>
+        </div>
+      ) : (
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          onDragEnd={handleDragEnd}
+        >
+          {pinnedProjects.length > 0 && (
+            <>
+              <div className="pinned-section-header">{t('list.pinned')}</div>
+              <SortableContext
+                items={pinnedProjects.map((p) => p.id)}
+                strategy={rectSortingStrategy}
+              >
+                <div className="project-list-grid">
+                  {pinnedProjects.map((project) => (
+                    <SortableCard
+                      key={project.id}
+                      project={project}
+                      sortKey={sortKey}
+                      source={source}
+                      onNavigate={openProject}
+                      onPin={handlePin}
+                      onColor={handleColor}
+                      onDelete={handleDelete}
+                      onRename={handleRename}
+                      formatDate={formatDate}
+                    />
+                  ))}
+                </div>
+              </SortableContext>
+            </>
+          )}
+          {unpinnedProjects.length > 0 && (
+            <>
+              <div className="section-header">{t('list.allProjects')}</div>
+              <SortableContext
+                items={unpinnedProjects.map((p) => p.id)}
+                strategy={rectSortingStrategy}
+              >
+                <div className="project-list-grid">
+                  {unpinnedProjects.map((project) => (
+                    <SortableCard
+                      key={project.id}
+                      project={project}
+                      sortKey={sortKey}
+                      source={source}
+                      onNavigate={openProject}
+                      onPin={handlePin}
+                      onColor={handleColor}
+                      onDelete={handleDelete}
+                      onRename={handleRename}
+                      formatDate={formatDate}
+                    />
+                  ))}
+                </div>
+              </SortableContext>
+            </>
+          )}
+        </DndContext>
+      )}
+
+      {/* New Project Dialog */}
+      {showNewDialog && (
+        <ModalOverlay className="dialog-overlay" onClick={() => setShowNewDialog(false)}>
+          <div className="dialog-box" onClick={(e) => e.stopPropagation()}>
+            <div className="dialog-header">{t('list.newDialog.title')}</div>
+            <div className="dialog-body">
+              <div className="dialog-row">
+                <label htmlFor="new-project-name">{t('list.newDialog.name')}</label>
+                <input
+                  id="new-project-name"
+                  type="text"
+                  placeholder={t('list.newDialog.namePlaceholder')}
+                  value={newProjectName}
+                  onChange={(e) => setNewProjectName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleCreateProject();
+                    if (e.key === 'Escape') setShowNewDialog(false);
+                  }}
+                  autoFocus
+                />
+              </div>
+              {canUseFolders && source === 'local' && (
+                <>
+                  <div className="dialog-row" style={{ marginTop: 14 }}>
+                    <label>{t('list.newDialog.saveIn')}</label>
+                    <Select
+                      className="dialog-input"
+                      value={newLocation}
+                      onChange={(e) => {
+                        const next = e.target.value ;
+                        setNewLocation(next);
+                        if (next === 'folder' && !defaultProjectFolder && !newFolderPicked) void chooseNewProjectFolder();
+                      }}
+                    >
+                      <option value="library">{t('list.newDialog.library')}</option>
+                      <option value="folder">{t('list.newDialog.folder')}</option>
+                    </Select>
+                  </div>
+                  {newLocation === 'folder' && (
+                    <>
+                      <div className="dialog-row" style={{ marginTop: 14 }}>
+                        <label>{t('list.newDialog.folderLabel')}</label>
+                        <div style={{ display: 'flex', gap: 6, flex: 1, minWidth: 0 }}>
+                          <input
+                            type="text"
+                            readOnly
+                            // Show the end of a long path: the project's own
+                            // folder is the part worth seeing.
+                            ref={(el) => { if (el) el.scrollLeft = el.scrollWidth; }}
+                            value={newProjectFolderPath() ?? ''}
+                            placeholder={defaultProjectFolder ? t('list.newDialog.typeName') : t('list.newDialog.chooseFolder')}
+                            title={newProjectFolderPath() ?? ''}
+                            style={{ flex: 1, minWidth: 0 }}
+                          />
+                          <button type="button" onClick={() => void chooseNewProjectFolder()}>{t('list.newDialog.change')}</button>
+                        </div>
+                      </div>
+                      <div className="dialog-row" style={{ marginTop: 14 }}>
+                        <label>{t('list.newDialog.saveScriptsAs')}</label>
+                        <Select
+                          className="dialog-input"
+                          value={newFileFormat}
+                          onChange={(e) => setNewFileFormat(e.target.value)}
+                        >
+                          {LINKED_FILE_FORMATS.map((f) => (
+                            <option key={f} value={f}>{f === 'odraft' ? t('list.newDialog.formatOdraft') : LINKED_FORMAT_LABELS[f]}</option>
+                          ))}
+                        </Select>
+                      </div>
+                      <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--fd-text-muted)' }}>
+                        {t('list.newDialog.folderHint')}
+                      </p>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+            <div className="dialog-actions">
+              <button onClick={() => setShowNewDialog(false)}>{t('common:cancel')}</button>
+              <button
+                className="dialog-primary"
+                onClick={handleCreateProject}
+                disabled={creating || !newProjectName.trim() || (source === 'local' && newLocation === 'folder' && !newProjectFolderPath())}
+              >
+                {creating ? t('list.newDialog.creating') : t('common:create')}
+              </button>
+            </div>
+          </div>
+        </ModalOverlay>
+      )}
+
+      {/* Delete Confirmation Dialog */}
+      {pendingDeleteId && (
+        <ModalOverlay className="dialog-overlay" onClick={() => setPendingDeleteId(null)}>
+          <div className="dialog-box" onClick={(e) => e.stopPropagation()}>
+            <div className="dialog-header">{t('list.deleteDialog.title')}</div>
+            <div className="dialog-body">
+              <p>
+                {t('list.deleteDialog.confirm')}
+              </p>
+              {source === 'cloud' && <p>{t('toolbar:status.save.cloudDeleteCopies')}</p>}
+              {(() => {
+                const p = projects.find((x) => x.id === pendingDeleteId);
+                const folder = p ? folderOf(p) : null;
+                return folder ? (
+                  <p style={{ fontSize: 13 }}>
+                    <Trans
+                      ns="projects"
+                      i18nKey="list.deleteDialog.filesStay"
+                      values={{ folder }}
+                      components={{ strong: <strong style={{ wordBreak: 'break-all' }} /> }}
+                    />
+                  </p>
+                ) : null;
+              })()}
+            </div>
+            <div className="dialog-actions">
+              <button onClick={() => setPendingDeleteId(null)}>{t('common:cancel')}</button>
+              <button
+                className="dialog-primary"
+                style={{ background: '#c0392b' }}
+                onClick={confirmDelete}
+              >
+                {t('common:delete')}
+              </button>
+            </div>
+          </div>
+        </ModalOverlay>
+      )}
+    </div>
+    </ProjectScreen>
+  );
+};
+
+export default ProjectList;

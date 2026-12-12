@@ -5,10 +5,10 @@
  *
  *   node test-script/i18n_scan_literals.mjs            # summary per file
  *   node test-script/i18n_scan_literals.mjs --all      # every hit
- *   node test-script/i18n_scan_literals.mjs --file frontend/src/components/Toast.tsx
+ *   node test-script/i18n_scan_literals.mjs --file src/scripts/renderer/components/Toast.jsx
  *   node test-script/i18n_scan_literals.mjs --max 0    # exit 1 if any hit (CI gate)
  *
- * What it flags (in .ts/.tsx under frontend/src, tests excluded):
+ * What it flags (in .js/.jsx under src/scripts/renderer, tests excluded):
  *   - JSX text with letters:           <button>Save</button>
  *   - string-literal UI attributes:    title="Save"  placeholder='…'  aria-label=…
  *   - the same attributes given as {'…'} or {`…`} without ${}
@@ -21,13 +21,10 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
-
-const require = createRequire(import.meta.url);
-const ts = require(path.resolve('frontend/node_modules/typescript'));
+import { parse } from '@babel/parser';
 const SKIP_DIRS = ['node_modules', 'locales', 'test', '__snapshots__', 'i18n'];
 
-const ROOT = path.resolve('frontend/src');
+const ROOT = path.resolve('src/scripts/renderer');
 const ATTRS = new Set([
   'title', 'placeholder', 'aria-label', 'aria-description', 'alt', 'label',
   'tooltip', 'description', 'helperText', 'text', 'heading', 'subtitle', 'hint',
@@ -41,11 +38,11 @@ const PROPS = new Set(['label', 'title', 'description', 'tooltip', 'placeholder'
 // intentional, not as hits. Anything else must use t() or carry an i18n-ignore.
 const DATA_FILES = [
   // Built-in template definitions: `name`/`label` are stored in documents and
-  // compared by value. Components display them through utils/templateLabels.ts.
-  /\/stores\/templates\//, /\/stores\/industryStandardTemplate\.ts$/, /\/stores\/formattingTypes\.ts$/,
+  // compared by value. Components display them through utils/templateLabels.js.
+  /\/stores\/templates\//, /\/stores\/industryStandardTemplate\.js$/, /\/stores\/formattingTypes\.js$/,
   // The "failed to start" overlay: shown when the app could not even start, so
   // translations may not have loaded.
-  /\/main\.tsx$/,
+  /\/main\.jsx$/,
 ];
 
 const args = process.argv.slice(2);
@@ -56,7 +53,7 @@ function walk(dir, out = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
     if (e.isDirectory()) { if (!SKIP_DIRS.includes(e.name)) walk(p, out); }
-    else if (/\.tsx?$/.test(e.name) && !/\.(test|d)\./.test(e.name)) out.push(p);
+    else if (/\.jsx?$/.test(e.name) && !/\.(test|d)\./.test(e.name)) out.push(p);
   }
   return out;
 }
@@ -82,38 +79,48 @@ function scan(file) {
     if (inBlock || /i18n-ignore(?!-)/.test(l)) { ignored.add(i); if (/i18n-ignore(?!-)/.test(l) && !inBlock) ignored.add(i + 1); }
     if (/i18n-ignore-end/.test(l)) inBlock = false;
   });
-  const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const ast = parse(src, { sourceType: 'module', plugins: ['jsx'] });
   const hits = [];
   const add = (node, kind, text) => {
-    const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
-    if (ignored.has(line)) return;
-    hits.push({ file: path.relative(process.cwd(), file), line: line + 1, kind, text: text.replace(/\s+/g, ' ').trim().slice(0, 90) });
+    const { line } = node.loc.start;
+    if (ignored.has(line - 1)) return;
+    hits.push({ file: path.relative(process.cwd(), file), line, kind, text: text.replace(/\s+/g, ' ').trim().slice(0, 90) });
   };
-  const literalOf = (init) => {
-    if (!init) return null;
-    if (ts.isStringLiteral(init)) return init.text;
-    if (ts.isJsxExpression(init) && init.expression) {
-      const e = init.expression;
-      if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)) return e.text;
-    }
+  const literalOf = node => {
+    if (node?.type === 'JSXExpressionContainer') return literalOf(node.expression);
+    if (node?.type === 'StringLiteral') return node.value;
+    if (node?.type === 'TemplateLiteral' && node.expressions.length === 0) return node.quasis[0].value.cooked;
     return null;
   };
-  const visit = (n) => {
-    if (ts.isJsxText(n)) {
-      if (looksTranslatable(n.text)) add(n, 'text', n.text);
-    } else if (ts.isJsxAttribute(n) && ATTRS.has(n.name.getText(sf))) {
-      const v = literalOf(n.initializer);
-      if (v && looksTranslatable(v)) add(n, 'attr:' + n.name.getText(sf), v);
-    } else if (ts.isPropertyAssignment(n) && n.name && (ts.isIdentifier(n.name) || ts.isStringLiteral(n.name)) && PROPS.has(n.name.text)
-      && (ts.isStringLiteral(n.initializer) || ts.isNoSubstitutionTemplateLiteral(n.initializer)) && looksTranslatable(n.initializer.text)) {
-      add(n, 'prop:' + n.name.text, n.initializer.text);
-    } else if (ts.isCallExpression(n) && CALLS.has(n.expression.getText(sf))) {
-      const a = n.arguments[0];
-      if (a && (ts.isStringLiteral(a) || ts.isNoSubstitutionTemplateLiteral(a)) && looksTranslatable(a.text)) add(a, 'call:' + n.expression.getText(sf), a.text);
-    }
-    ts.forEachChild(n, visit);
+  const recordLiteral = (node, kind, value) => {
+    const text = literalOf(value);
+    if (text && looksTranslatable(text)) add(node, kind, text);
   };
-  visit(sf);
+  function visit(node) {
+    switch (node.type) {
+      case 'JSXText':
+        if (looksTranslatable(node.value)) add(node, 'text', node.value);
+        break;
+      case 'JSXAttribute':
+        if (ATTRS.has(node.name.name)) recordLiteral(node, 'attr:' + node.name.name, node.value);
+        break;
+      case 'ObjectProperty': {
+        const property = node.key.name ?? node.key.value;
+        if (PROPS.has(property) && !node.computed) recordLiteral(node, 'prop:' + property, node.value);
+        break;
+      }
+      case 'CallExpression':
+        if (CALLS.has(node.callee.name) && node.arguments.length) {
+          recordLiteral(node.arguments[0], 'call:' + node.callee.name, node.arguments[0]);
+        }
+        break;
+    }
+    for (const value of Object.values(node)) {
+      if (Array.isArray(value)) value.forEach(child => { if (child?.type) visit(child); });
+      else if (value?.type) visit(value);
+    }
+  }
+  visit(ast.program);
   return hits;
 }
 

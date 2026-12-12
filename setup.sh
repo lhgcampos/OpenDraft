@@ -63,7 +63,7 @@ check_python() {
 check_node() {
     if command -v node &>/dev/null; then
         version=$(node --version | grep -oE '[0-9]+' | head -1)
-        if [ "$version" -ge 18 ]; then
+        if [ "$version" -ge 24 ]; then
             return 0
         fi
     fi
@@ -87,7 +87,7 @@ check_prerequisites() {
     if check_node; then
         log_step "Node.js: $(node --version)"
     else
-        log_error "Node.js 18+ is required but not found"
+        log_error "Node.js 24.10+ is required but not found"
         echo "       Download from: https://nodejs.org/"
         missing=1
     fi
@@ -129,8 +129,8 @@ setup_python_env() {
 setup_frontend() {
     log_info "Setting up frontend..."
 
-    cd "$PROJECT_ROOT/frontend"
-    npm install --silent 2>/dev/null
+    cd "$PROJECT_ROOT"
+    ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci
     log_step "Installed frontend dependencies"
     cd "$PROJECT_ROOT"
 }
@@ -138,12 +138,12 @@ setup_frontend() {
 build_for_browser() {
     log_info "Building application..."
 
-    cd "$PROJECT_ROOT/frontend"
-    npm run build --silent 2>/dev/null
+    cd "$PROJECT_ROOT"
+    npm run build:web
     log_step "Built frontend"
 
     rm -rf "$PROJECT_ROOT/backend/static"
-    cp -r "$PROJECT_ROOT/frontend/dist" "$PROJECT_ROOT/backend/static"
+    cp -r "$PROJECT_ROOT/dist/web" "$PROJECT_ROOT/backend/static"
     log_step "Deployed to backend"
     cd "$PROJECT_ROOT"
 }

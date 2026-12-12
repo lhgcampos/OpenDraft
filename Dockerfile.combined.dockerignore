@@ -2,24 +2,20 @@
 # Mirrors the root .dockerignore but allows collab-server/ source so the
 # combined image can include the Hocuspocus collab service.
 
-# Tauri / native builds (20 GB+), all but the version the frontend reads
-# (services/appVersion.ts imports tauri.conf.json).
-src-tauri/
-electron/
-
 # Python venv (rebuilt in container)
 venv/
 
 # Node dependencies (rebuilt in container)
 build-plugins/*/node_modules
-frontend/node_modules
+node_modules
 collab-server/node_modules
 collab-server/dist
 collab-server/data
 collab-server/.env
 
 # Build artifacts
-frontend/dist
+src/generated
+test-results
 backend/static
 backend/dist
 backend/build

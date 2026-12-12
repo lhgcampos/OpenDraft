@@ -39,7 +39,7 @@ export async function saveFile(_data: any, _name: string, _filters?: any): Promi
 `);
 
 const projectRoot = path.resolve(__dirname, '..');
-const exporterPath = path.join(projectRoot, 'frontend/src/utils/docxExporter.ts');
+const exporterPath = path.join(projectRoot, 'src/scripts/renderer/utils/docxExporter.js');
 
 const result = await build({
   entryPoints: [exporterPath],

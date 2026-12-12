@@ -1,5 +1,8 @@
 # Native Linux scroll profiling (#229)
 
+> Historical instructions for the previous native runtime. The original
+> tools are available in the repository history before the Electron conversion.
+
 This uses **the actual Tauri/WebKitGTK window**, WebKitGTK's remote inspector,
 and trusted XTest mouse-wheel events. It does not launch Playwright WebKit or
 send synthetic DOM wheel events. See

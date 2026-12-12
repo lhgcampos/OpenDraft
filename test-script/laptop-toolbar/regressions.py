@@ -267,7 +267,7 @@ class LaptopToolbar(unittest.TestCase):
         self.page.add_script_tag(
             path=str(
                 Path(__file__).resolve().parents[2]
-                / "frontend/node_modules/axe-core/axe.min.js"
+                / "node_modules/axe-core/axe.min.js"
             )
         )
         for selector in [

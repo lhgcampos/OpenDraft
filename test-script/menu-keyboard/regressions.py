@@ -1,4 +1,4 @@
-"""Keyboard menu regressions against Vite, using Python Playwright + Chromium.
+"""Keyboard menu regressions against the compiled editor, using Python Playwright + Chromium.
 
 Run: OPENDRAFT_TEST_URL=http://127.0.0.1:5173 python test-script/menu-keyboard/regressions.py
 OPENDRAFT_CHROMIUM overrides the system Chromium executable. No native devices
@@ -44,7 +44,7 @@ class MenuKeyboard(unittest.TestCase):
         self.start_page()
 
     def start_page(self, *, missing_segmenter=False, platform=None):
-        self.page = self.browser.new_page(viewport={"width": 1440, "height": 1000})
+        self.page = self.browser.new_page(locale="en-US", viewport={"width": 1440, "height": 1000})
         self.errors = []
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
         # These signed-out startup reads need no backend for browser UI tests.
@@ -130,10 +130,10 @@ class MenuKeyboard(unittest.TestCase):
                 }
                 element=element.parentElement;
             }
-            const url=path=>performance.getEntriesByType('resource').find(entry=>new URL(entry.name).pathname===path).name;
-            window.testStore=(await import(url('/src/stores/editorStore.ts'))).useEditorStore;
-            window.testRegistry=(await import(url('/src/plugins/registry.ts'))).pluginRegistry;
-            window.testI18n=await import(url('/src/i18n/index.ts'));
+            const { useEditorStore, pluginRegistry, i18n } = await import('/assets/browser-fixtures.js');
+            window.testStore=useEditorStore;
+            window.testRegistry=pluginRegistry;
+            window.testI18n=i18n;
             window.activations=0;
             testRegistry.register({id:'keyboard-fixture',name:'Keyboard fixture',version:'1',menuItems:[{
                 id:'root',section:'Tools',label:'Keyboard fixture',children:[

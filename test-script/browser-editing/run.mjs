@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
-import { screenplay } from '../../frontend/src/test/fixtures/longScreenplay.mjs';
+import { screenplay } from '../../src/scripts/renderer/test/fixtures/longScreenplay.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const [url, revision, output, authPath, size = '150', profile = 'off', layout = 'page', nav = 'on', spell = 'on'] = process.argv.slice(2);

@@ -1,0 +1,158 @@
+/**
+ * File → Export → PDF with Watermark or Password…
+ *
+ * A script going out to readers carries a watermark — CONFIDENTIAL, or the
+ * name of the person it was sent to, so a leaked copy says whose it was — and
+ * can be locked with a password and against printing or copying.
+ *
+ * Given a list of recipients it writes one copy per name, each watermarked
+ * with that name, and saves them together as a .zip.
+ */
+import React, { useState } from 'react';
+import { ModalOverlay } from './ModalOverlay.jsx';
+import { useTranslation } from 'react-i18next';
+import { watermarkFor, } from '../utils/pdfExporter.js';
+
+
+/** The writer's watermark choices, remembered between exports. Never the passwords. */
+const PREFS_KEY = 'opendraft:pdfWatermarkPrefs';
+
+
+function loadPrefs() {
+  // i18n-ignore: default watermark text is written into the PDF, so it stays as it always was
+  const fallback = { text: 'CONFIDENTIAL', style: 'diagonal', opacity: 15 };
+  try {
+    const raw = localStorage.getItem(PREFS_KEY);
+    if (!raw) return fallback;
+    const p = JSON.parse(raw) ;
+    return {
+      text: typeof p.text === 'string' ? p.text : fallback.text,
+      style: p.style === 'footer' ? 'footer' : 'diagonal',
+      opacity: typeof p.opacity === 'number' ? Math.min(60, Math.max(5, p.opacity)) : fallback.opacity,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+const PdfSecurityDialog = ({ onExport, onClose }) => {
+  const { t } = useTranslation(['tools', 'common']);
+  const initial = loadPrefs();
+  const [text, setText] = useState(initial.text);
+  const [style, setStyle] = useState(initial.style);
+  const [opacity, setOpacity] = useState(initial.opacity);
+  const [recipients, setRecipients] = useState('');
+  const [password, setPassword] = useState('');
+  const [allowPrinting, setAllowPrinting] = useState(true);
+  const [allowCopying, setAllowCopying] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  const names = recipients.split(/\r?\n/).map((n) => n.trim()).filter(Boolean);
+  const nothingToDo = !text.trim() && names.length === 0 && !password && allowPrinting && allowCopying;
+
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ text, style, opacity }));
+    } catch { /* a preference that cannot be saved is not worth failing the export */ }
+    const watermarkOf = (recipient) => {
+      const marked = watermarkFor(text, recipient);
+      return marked ? { text: marked, style, opacity: opacity / 100 } : null;
+    };
+    const copies = names.length > 0
+      ? names.map((name) => ({ watermark: watermarkOf(name), recipient: name }))
+      : [{ watermark: watermarkOf(null), recipient: null }];
+    const security = password || !allowPrinting || !allowCopying
+      ? { userPassword: password || undefined, allowPrinting, allowCopying }
+      : null;
+    try {
+      await onExport({ copies, security });
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <ModalOverlay className="dialog-overlay" onClick={onClose}>
+      <div
+        className="dialog-box pdf-security-dialog"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="pdf-security-title"
+      >
+        <div className="dialog-header" id="pdf-security-title">{t('pdfSecurity.title')}</div>
+        <div className="dialog-body">
+          <div className="revision-settings-subhead">{t('pdfSecurity.watermark')}</div>
+          <label className="pdf-security-field">
+            <span>{t('pdfSecurity.text')}</span>
+            <input
+              type="text"
+              value={text}
+              placeholder={t('pdfSecurity.textPlaceholder')}
+              onChange={(e) => setText(e.target.value)}
+            />
+          </label>
+          <div className="pdf-security-inline" role="radiogroup" aria-label={t('pdfSecurity.placement')}>
+            <label><input type="radio" checked={style === 'diagonal'} onChange={() => setStyle('diagonal')} /> {t('pdfSecurity.acrossPage')}</label>
+            <label><input type="radio" checked={style === 'footer'} onChange={() => setStyle('footer')} /> {t('pdfSecurity.pageFoot')}</label>
+          </div>
+          <label className="pdf-security-field">
+            <span>{t('pdfSecurity.strength', { value: opacity })}</span>
+            <input type="range" min={5} max={60} step={5} value={opacity} onChange={(e) => setOpacity(Number(e.target.value))} />
+          </label>
+
+          <div className="revision-settings-subhead">{t('pdfSecurity.perRecipient')}</div>
+          <p className="revision-settings-help">
+            {t('pdfSecurity.recipientsHelp')}
+          </p>
+          <textarea
+            className="pdf-security-recipients"
+            rows={4}
+            value={recipients}
+            onChange={(e) => setRecipients(e.target.value)}
+            aria-label={t('pdfSecurity.recipientsLabel')}
+            placeholder={t('pdfSecurity.recipientsPlaceholder')}
+          />
+
+          <div className="revision-settings-subhead">{t('pdfSecurity.protection')}</div>
+          <label className="pdf-security-field">
+            <span>{t('pdfSecurity.password')}</span>
+            <input
+              type="password"
+              value={password}
+              autoComplete="new-password"
+              placeholder={t('common:none')}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+          <label className="revision-settings-check">
+            <input type="checkbox" checked={allowPrinting} onChange={(e) => setAllowPrinting(e.target.checked)} />
+            <span>{t('pdfSecurity.allowPrinting')}</span>
+          </label>
+          <label className="revision-settings-check">
+            <input type="checkbox" checked={allowCopying} onChange={(e) => setAllowCopying(e.target.checked)} />
+            <span>{t('pdfSecurity.allowCopying')}</span>
+          </label>
+          <p className="revision-settings-help">
+            {t('pdfSecurity.restrictionsHelp')}
+          </p>
+          {error && <p className="revision-settings-error" role="alert">{error}</p>}
+        </div>
+        <div className="dialog-actions">
+          <button onClick={onClose}>{t('common:cancel')}</button>
+          <button className="dialog-primary" onClick={() => { void run(); }} disabled={busy || nothingToDo}>
+            {busy ? t('pdfSecurity.exporting') : names.length > 1 ? t('pdfSecurity.exportMany', { count: names.length }) : t('pdfSecurity.exportOne')}
+          </button>
+        </div>
+      </div>
+    </ModalOverlay>
+  );
+};
+
+export default PdfSecurityDialog;

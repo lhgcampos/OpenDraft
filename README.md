@@ -216,9 +216,9 @@ We welcome contributions from everyone! Whether you're fixing a typo, reporting 
 
 | Layer | Technology |
 |-------|-----------|
-| Frontend | React 19, TypeScript, Vite, TipTap editor |
+| Frontend | React 19, JavaScript and JSX, esbuild, TipTap editor |
 | Backend | Python 3.12, FastAPI, Uvicorn |
-| Desktop | Electron, Node.js and local SQLite |
+| Desktop | Electron, Node.js and project JSON files |
 | Collaboration | Hocuspocus WebSocket server, Yjs CRDT |
 | State Management | Zustand |
 | Version Control | Git (per-project, built-in) |
@@ -227,15 +227,16 @@ We welcome contributions from everyone! Whether you're fixing a typo, reporting 
 
 ```
 OpenDraft/
-├── frontend/          # React + TypeScript web UI
+├── src/               # Electron main, preload, named IPC, editor and project files
 ├── backend/           # FastAPI Python API server
 ├── collab-server/     # Real-time collaboration server (Node.js)
-├── electron/          # Electron windows, preload, native services and SQLite
+├── scripts/           # Renderer build, npm start and packaging
+├── e2e/               # Playwright tests in real Electron windows
 ├── docs/              # Documentation
 ├── images/            # Logos and assets
 ├── setup.sh           # One-click browser setup script
 ├── build.sh           # Web build script
-└── electron-builder.yml # macOS and Windows package configuration
+└── package.json       # Dependencies, commands and Electron Builder configuration
 ```
 
 ### Desktop development
@@ -244,11 +245,10 @@ OpenDraft/
 git clone --branch codex/electron-migration https://github.com/lhgcampos/OpenDraft.git
 cd OpenDraft
 npm ci
-npm run bootstrap
 npm start
 ```
 
-On Apple Silicon and Windows x64, build the desktop packages with `npm run build:mac` and `npm run build:win`, respectively. The packages go to `dist/`. [Build, validation and data migration](docs/desktop-build.md).
+Apple Silicon builds use `npm run dist:mac:arm64:unpacked` or `npm run dist:mac:arm64:temp` for a DMG. [Build, validation and data migration](docs/desktop-build.md).
 
 ### Run in Browser (Self-Hosted) — For Developers / Advanced Users
 
@@ -262,7 +262,7 @@ cd OpenDraft
 
 Installs dependencies, builds the app, and opens it at **http://localhost:8000**.
 
-Requires Python 3.12+, Node.js 18+, and Git. See [docs/INSTALLATION.md](docs/INSTALLATION.md) for details.
+Requires Python 3.12+, Node.js 24.10+, and Git. See [docs/INSTALLATION.md](docs/INSTALLATION.md) for details.
 
 > **Note:** This is for developers who want to self-host or contribute. If you just want to use OpenDraft, [download the desktop app](#download) or [try the demo](https://open-draft.com).
 

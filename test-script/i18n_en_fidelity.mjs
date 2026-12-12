@@ -11,7 +11,7 @@
  *
  *   node test-script/i18n_en_fidelity.mjs             # summary + unmatched
  *   node test-script/i18n_en_fidelity.mjs --strict    # exit 1 if any unmatched
- *   node test-script/i18n_en_fidelity.mjs --file frontend/src/components/Toast.tsx
+ *   node test-script/i18n_en_fidelity.mjs --file src/scripts/renderer/components/Toast.jsx
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -20,7 +20,7 @@ import path from 'node:path';
 const args = process.argv.slice(2);
 const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
 const REPO = process.cwd();
-const EN_DIR = path.join(REPO, 'frontend/src/locales/en');
+const EN_DIR = path.join(REPO, 'src/scripts/renderer/locales/en');
 
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', mdash: '—', ndash: '–', hellip: '…', rarr: '→', larr: '←', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”', times: '×', middot: '·', bull: '•', copy: '©', check: '✓' };
 const norm = (s) => s
@@ -65,7 +65,7 @@ function candidates(line) {
     && !/[;{}]\s*$/.test(s) && !/=>|===|!==|&&|\|\|/.test(s));
 }
 
-const changed = execFileSync('git', ['diff', '--name-only', 'HEAD', '--', 'frontend/src'], { encoding: 'utf8' })
+const changed = execFileSync('git', ['diff', '--name-only', 'HEAD', '--', 'src/scripts/renderer'], { encoding: 'utf8' })
   .split('\n').filter((f) => /\.tsx?$/.test(f) && !/\/(locales|i18n)\//.test(f) && !/\.test\./.test(f) && fs.existsSync(f));
 const only = opt('--file');
 const files = only ? [only] : changed;

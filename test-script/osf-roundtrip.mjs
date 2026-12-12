@@ -8,7 +8,7 @@
  * mapping this exporter gets wrong shows up as an element that changed type or
  * text between the passes.
  *
- *   npx vite-node test-script/osf-roundtrip.mjs [dir-or-file ...]
+ *   node --import ./scripts/register_renderer_tests.mjs test-script/osf-roundtrip.mjs [dir-or-file ...]
  *
  * Defaults to test-script/samples.  Pass --verbose to list every difference.
  */
@@ -17,7 +17,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, extname, basename } from 'node:path';
 globalThis.DOMParser = DOMParser;
 // The editor store reads localStorage/window at module scope (see
-// frontend/src/test/setup.ts, which does the same for the unit suite).
+// src/scripts/renderer/test/setup.js, which does the same for the unit suite).
 const mem = new Map();
 globalThis.localStorage = globalThis.sessionStorage = {
   getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)),
@@ -28,8 +28,8 @@ globalThis.window = { location: { origin: 'http://localhost', href: 'http://loca
   navigator: { userAgent: 'node' }, addEventListener() {}, removeEventListener() {},
   matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) };
 
-const { parseOSF, parseFadeIn } = await import('../frontend/src/utils/osfParser.ts');
-const { exportOSF, exportFadeIn } = await import('../frontend/src/utils/osfExporter.ts');
+const { parseOSF, parseFadeIn } = await import('../src/scripts/renderer/utils/osfParser.js');
+const { exportOSF, exportFadeIn } = await import('../src/scripts/renderer/utils/osfExporter.js');
 
 const args = process.argv.slice(2);
 const verbose = args.includes('--verbose');

@@ -9,8 +9,8 @@
  * Measure a production build, not the dev server (development React costs
  * several times as much):
  *
- *   cd frontend && npx vite build --minify false --outDir /tmp/od-dist
- *   npx vite preview --outDir /tmp/od-dist --port 4173 &
+ *   npm run build:web -- --out-dir /tmp/od-dist
+ *   python3 -m http.server 4173 --directory /tmp/od-dist &
  *   node test-script/typing-lag.mjs http://127.0.0.1:4173/ 150 /tmp/typing-150
  *
  * Arguments: <url> [pages=150] [outPrefix] [--no-profile]. Writes
@@ -25,7 +25,7 @@
  * Needs Node's `playwright` with a Chromium.
  */
 import fs from 'node:fs';
-import { screenplay } from '../frontend/src/test/fixtures/longScreenplay.mjs';
+import { screenplay } from '../src/scripts/renderer/test/fixtures/longScreenplay.mjs';
 import { createRequire } from 'node:module';
 
 // Through require, so a global install on NODE_PATH is found as well as a local one.

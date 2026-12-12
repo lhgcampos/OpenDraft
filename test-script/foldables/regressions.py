@@ -25,7 +25,7 @@ class FoldableRegressions(unittest.TestCase):
         cls.playwright.stop()
 
     def setUp(self):
-        self.page = self.browser.new_page(no_viewport=True)
+        self.page = self.browser.new_page(locale="en-US", no_viewport=True)
         self.page.set_default_timeout(10000)
         self.addCleanup(self.page.close)
         self.errors = []
@@ -44,13 +44,10 @@ class FoldableRegressions(unittest.TestCase):
             blank.click()
         self.page.locator('.ProseMirror').wait_for()
         self.page.evaluate("""async () => {
-            const module = path => import(performance.getEntriesByType('resource')
-                .find(e => new URL(e.name).pathname === '/src/' + path + '.ts').name);
-            window.testStore = (await module('stores/editorStore')).useEditorStore;
-            window.testTable = (await module('stores/tableReadStore')).useTableReadStore;
-            window.testRegistry = (await module('plugins/registry')).pluginRegistry;
-            const {default:React} = await import(performance.getEntriesByType('resource')
-                .find(e => new URL(e.name).pathname.endsWith('/react.js')).name);
+            const { React, useEditorStore, useTableReadStore, pluginRegistry } = await import('/assets/browser-fixtures.js');
+            window.testStore = useEditorStore;
+            window.testTable = useTableReadStore;
+            window.testRegistry = pluginRegistry;
             function Probe({editor}) {
                 window.testEditor = editor;
                 const [text, setText] = React.useState('');

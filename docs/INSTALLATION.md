@@ -4,55 +4,19 @@ This guide covers all the ways to install and run OpenDraft.
 
 ---
 
-## Option 1: Desktop App (Recommended for most users)
+## Option 1: Desktop App
 
-The easiest way to use OpenDraft. Download, install, and start writing.
+Run this branch on macOS from the OpenDraft checkout.
 
-### macOS
-
-1. Go to the [Releases](https://github.com/Proteus-Technologies-Private-Limited/OpenDraft/releases/latest) page
-2. Download **OpenDraft.dmg**
-3. Open the `.dmg` file
-4. Drag **OpenDraft** into your **Applications** folder
-5. Double-click OpenDraft to launch
-
-> **First launch on macOS:** You may see "OpenDraft can't be opened because it is from an unidentified developer." Right-click the app, select **Open**, then click **Open** in the dialog. You only need to do this once.
-
-### Windows
-
-1. Go to the [Releases](https://github.com/Proteus-Technologies-Private-Limited/OpenDraft/releases/latest) page
-2. Download **OpenDraft.msi**
-3. Double-click the installer and follow the prompts
-4. Launch OpenDraft from the Start Menu or Desktop shortcut
-
-### Linux
-
-**Debian/Ubuntu (.deb):**
-```bash
-# Download from the Releases page, then:
-sudo dpkg -i OpenDraft.deb
+```sh
+npm ci
+npm start
 ```
 
-**AppImage (any Linux distro):**
-```bash
-# Download from the Releases page, then:
-chmod +x OpenDraft.AppImage
-./OpenDraft.AppImage
-```
-
-### What's included in the desktop app?
-
-The desktop app is fully self-contained. It bundles:
-- The OpenDraft editor (web frontend)
-- The backend API server (runs automatically in the background)
-- All required libraries and dependencies
-
-No Python, Node.js, or internet connection required after installation.
-
-Your screenplays are stored locally:
-- **macOS:** `~/Library/Application Support/com.opendraft.desktop/`
-- **Windows:** `%APPDATA%/com.opendraft.desktop/`
-- **Linux:** `~/.local/share/com.opendraft.desktop/`
+OpenDraft stores screenplays in its own local profile at
+`~/Library/Application Support/OpenDraft/`. A packaged copy includes Electron,
+the editor and its native file services. See [Desktop in Electron](desktop-build.md)
+for packaging commands and data migration.
 
 ---
 
@@ -67,14 +31,14 @@ Install these before running the setup script:
 | Requirement | Minimum Version | Download |
 |-------------|----------------|----------|
 | Python | 3.12+ | [python.org/downloads](https://www.python.org/downloads/) |
-| Node.js | 18+ | [nodejs.org](https://nodejs.org/) |
+| Node.js | 24.10+ | [nodejs.org](https://nodejs.org/) |
 | Git | Any recent | [git-scm.com/downloads](https://git-scm.com/downloads) |
 
 #### Checking your versions
 
 ```bash
 python3 --version   # Should print 3.12 or higher
-node --version      # Should print v18 or higher
+node --version      # Should print v24.10 or higher
 git --version       # Any version is fine
 ```
 
@@ -121,21 +85,13 @@ pip install -r backend/requirements.txt
 #### 3. Install frontend dependencies
 
 ```bash
-cd frontend
-npm install
-cd ..
+npm ci
 ```
 
 #### 4. Build the frontend
 
 ```bash
-cd frontend
-npm run build
-cd ..
-
-# Deploy to backend
-rm -rf backend/static
-cp -r frontend/dist backend/static
+./build.sh --core-only
 ```
 
 #### 5. Start the server
@@ -205,7 +161,7 @@ On macOS, you can install via Homebrew:
 brew install python@3.12
 ```
 
-### "Node.js 18+ is required but not found"
+### "Node.js 24.10+ is required but not found"
 
 Install Node.js from [nodejs.org](https://nodejs.org/) (LTS recommended).
 

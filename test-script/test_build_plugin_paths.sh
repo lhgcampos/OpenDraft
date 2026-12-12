@@ -5,13 +5,13 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 fixture="$(mktemp -d)"
 trap 'rm -rf "$fixture"' EXIT
 cd "$fixture"
-mkdir -p core/frontend core/backend "side kick/node_modules" bin
+mkdir -p core/backend "side kick/node_modules" bin
 cp "$root/build.sh" core/
 cat > bin/npm <<'NPM'
 #!/usr/bin/env bash
 set -eu
 case "$*" in
-  "run build") mkdir -p dist ;;
+  "run build:web") mkdir -p dist/web ;;
   "run package")
     mkdir -p build/runtime/od-sidekick
     echo '{"version":"1.2.3"}' > build/runtime/od-sidekick/plugin.json

@@ -11,17 +11,7 @@ permissions:
 
 jobs:
   desktop:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-15
-            artifact: dist/OpenDraft-*-mac-arm64.zip
-            pack: npm run build:mac
-          - os: windows-latest
-            artifact: dist/OpenDraft-*-win-x64.exe
-            pack: npm run build:win
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-15
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
@@ -29,34 +19,15 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            frontend/package-lock.json
       - run: npm ci
-      - run: npm run bootstrap
       - run: npm run build:renderer
-      - run: node --test electron/*.test.cjs
       - run: npm run test:desktop
-      - run: ${{ matrix.pack }}
-      - name: Exercise the application extracted from the macOS ZIP
-        if: runner.os == 'macOS'
-        run: |
-          archive=$(find dist -maxdepth 1 -name 'OpenDraft-*-mac-arm64.zip' -print -quit)
-          bundle="$RUNNER_TEMP/opendraft-package"
-          ditto -x -k "$archive" "$bundle"
-          OPENDRAFT_TEST_APP="$bundle/OpenDraft.app/Contents/MacOS/OpenDraft" npm run test:desktop
-      - name: Install the Windows build and exercise the installed application
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $installer = Get-ChildItem dist/OpenDraft-*-win-x64.exe | Select-Object -First 1
-          $installPath = Join-Path $env:RUNNER_TEMP 'OpenDraft'
-          $process = Start-Process $installer.FullName -ArgumentList '/S', "/D=$installPath" -Wait -PassThru
-          if ($process.ExitCode -ne 0) { throw "Installer exited $($process.ExitCode)" }
-          $env:OPENDRAFT_TEST_APP = Join-Path $installPath 'OpenDraft.exe'
-          npm run test:desktop
-      - uses: actions/upload-artifact@v4
-        with:
-          name: OpenDraft-${{ runner.os }}-${{ runner.arch }}
-          path: ${{ matrix.artifact }}
-          if-no-files-found: error
+      - run: npm run dist:mac:arm64:unpacked
+        env:
+          OPENDRAFT_DIST_DIR: ${{ runner.temp }}/opendraft-build
+      - name: Verify the unpacked application
+        run: codesign --verify --deep --strict "$RUNNER_TEMP/opendraft-build/mac-arm64/OpenDraft.app"
+      - name: Exercise the unpacked application in real Electron windows
+        env:
+          OPENDRAFT_TEST_APP: ${{ runner.temp }}/opendraft-build/mac-arm64/OpenDraft.app/Contents/MacOS/OpenDraft
+        run: npm run test:desktop

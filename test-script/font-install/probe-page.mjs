@@ -16,7 +16,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const out = process.argv[2] || join(here, 'probe.html');
 
 const bundled = await build({
-  entryPoints: [process.env.PROBE_SRC || join(here, '../../frontend/src/utils/deviceFonts.ts')],
+  entryPoints: [process.env.PROBE_SRC || join(here, '../../src/scripts/renderer/utils/deviceFonts.js')],
   bundle: true,
   format: 'iife',
   globalName: 'OD',

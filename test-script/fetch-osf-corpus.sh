@@ -8,7 +8,7 @@
 # sets) and the published OSF sample documents for every spec revision.
 #
 #   ./test-script/fetch-osf-corpus.sh
-#   cd frontend && npx vite-node ../test-script/osf-corpus.mjs ../test-script/samples
+#   node --import ./scripts/register_renderer_tests.mjs test-script/osf-corpus.mjs test-script/samples
 #
 # Revision 4.0 matters most: it renamed the paragraph style reference from
 # `basestylename` to `basestyle`, which is what broke import in issue #61.

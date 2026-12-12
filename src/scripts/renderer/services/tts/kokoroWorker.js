@@ -1,0 +1,130 @@
+/// <reference lib="webworker" />
+/**
+ * Kokoro text-to-speech, run entirely inside this device (issue #131).
+ *
+ * A Web Worker, so generating a line — a second or more of number-crunching
+ * per sentence on the CPU — never freezes the editor. The model (about 90 MB,
+ * 8-bit quantised) downloads from Hugging Face on first use and the browser
+ * caches it; the text being spoken is never sent anywhere.
+ *
+ * The ONNX runtime's WebAssembly engine (about 21 MB) ships with the app as
+ * an asset beside this worker rather than coming from a CDN: the desktop
+ * app's content security policy only runs what the app shipped, and Kokoro
+ * then works offline once its model is cached.
+ *
+ * Messages in:  { type: 'load' } | { type: 'generate', id, text, voice, speed }
+ * Messages out: { type: 'progress', file, loaded, total }
+ *               { type: 'ready', voices } | { type: 'audio', id, wav }
+ *               { type: 'error', id?, message }
+ */
+import { env } from '@huggingface/transformers';
+import { KokoroTTS } from 'kokoro-js';
+import { encodeWav16 } from './wav.js';
+// The engine, bundled as a hashed asset so the runtime never fetches it from a CDN.
+import { configureBundledOnnxWasm } from '../onnxWasm.js';
+
+
+const MODEL_ID = 'onnx-community/Kokoro-82M-v1.0-ONNX';
+
+try {
+  configureBundledOnnxWasm(env , self.location.href);
+} catch (err) {
+  console.warn('[kokoro] could not configure the ONNX runtime path:', err);
+}
+
+let model = null;
+/** Where the model runs: the GPU when the device offers WebGPU, the CPU otherwise. */
+let device = 'wasm';
+/** Lines are generated one at a time; the model is not re-entrant. */
+let queue = Promise.resolve();
+
+
+function fromPretrained(dev, dtype) {
+  return KokoroTTS.from_pretrained(MODEL_ID, {
+    dtype,
+    device: dev,
+    progress_callback: (p) => {
+      if (p.status === 'progress' && p.file) {
+        self.postMessage({ type: 'progress', file: p.file, loaded: p.loaded ?? 0, total: p.total ?? 0 });
+      }
+    },
+  } );
+}
+
+/**
+ * What the GPU can do: nothing (no WebGPU here), full precision only, or
+ * half precision too. Half precision is the same speed in testing and half
+ * the download (about 165 MB rather than 330), which matters most on phones.
+ */
+async function gpuSupport() {
+  try {
+    const gpu = (self.navigator
+
+).gpu;
+    const adapter = gpu ? await gpu.requestAdapter() : null;
+    if (!adapter) return 'none';
+    return adapter.features.has('shader-f16') ? 'fp16' : 'fp32';
+  } catch {
+    return 'none';
+  }
+}
+
+function load(prefer) {
+  if (!model) {
+    model = (async () => {
+      const support = await gpuSupport();
+      const wantGpu = prefer?.device ? prefer.device === 'webgpu' : support !== 'none';
+      if (wantGpu) {
+        try {
+          device = 'webgpu';
+          return await fromPretrained('webgpu', prefer?.dtype ?? (support === 'fp16' ? 'fp16' : 'fp32'));
+        } catch (err) {
+          console.warn('[kokoro] WebGPU failed; falling back to the CPU:', err);
+        }
+      }
+      device = 'wasm';
+      return fromPretrained('wasm', prefer?.dtype && !wantGpu ? prefer.dtype : 'q8');
+    })();
+    // A failed download must not stick: the next attempt starts over.
+    model.catch(() => { model = null; });
+  }
+  return model;
+}
+
+function message(err) {
+  return err instanceof Error ? err.message : String(err);
+}
+
+self.onmessage = (ev) => {
+  const msg = ev.data
+
+
+  if (msg.type === 'load') {
+    load({ device: msg.device, dtype: msg.dtype })
+      .then((tts) => {
+        const voices = Object.entries(tts.voices
+
+).map(([id, v]) => ({ id, name: v.name, language: v.language, gender: v.gender, grade: v.overallGrade }));
+        self.postMessage({ type: 'ready', voices, device });
+      })
+      .catch((err) => {
+        console.error('[kokoro] model failed to load:', err);
+        self.postMessage({ type: 'error', message: `The Kokoro voice model could not be loaded: ${message(err)}` });
+      });
+    return;
+  }
+  if (msg.type === 'generate') {
+    const { id, text = '', voice, speed = 1 } = msg;
+    queue = queue.then(async () => {
+      try {
+        const tts = await load();
+        const audio = await tts.generate(text, { voice: voice , speed });
+        const wav = encodeWav16(audio.audio, audio.sampling_rate);
+        self.postMessage({ type: 'audio', id, wav }, [wav]);
+      } catch (err) {
+        console.error('[kokoro] generation failed:', err);
+        self.postMessage({ type: 'error', id, message: `Kokoro could not speak this line: ${message(err)}` });
+      }
+    });
+  }
+};

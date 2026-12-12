@@ -1,8 +1,7 @@
 # Project Storage Locations (issue #135)
 
-Status: implemented — phases 1–3, not yet in a release. Tested by hand on
-8 Oct 2026 in the macOS desktop app, the Android emulator, the iPad simulator and
-the browser (see *Manual test run* below).
+The desktop library follows the Lino project-folder pattern. A project can also
+mirror selected scripts to regular files in a folder chosen by the writer.
 
 ## The request
 
@@ -15,13 +14,20 @@ save there directly:
 so the newest copy of every script is already on the RAID with no manual
 backup step.
 
-## Why the database does not move
+## The local library
 
-SQLite runs in WAL mode (`services/db.ts`). WAL needs a shared-memory file that
-is not safe on SMB/NFS, and SQLite's locking over network filesystems is
-unreliable even without it. A movable database would put exactly these users at
-risk of corruption, so the library stays on local disk and the scripts are
-*also* written as files where the writer wants them.
+Electron keeps each project in `library/projects/<id>/project.json` under the
+OpenDraft profile. The main process serializes updates per project and writes
+them to a temporary file before renaming it. The project directory holds
+version records and their content. The library also contains the media and
+file recovery directories. A linked folder can live on another drive and
+continues to receive copies when available.
+
+On the first launch with a previous SQLite library, OpenDraft reads existing
+projects, version history and related records and publishes the resulting
+project directories together. It leaves the previous files in place.
+A failed import leaves those files available for diagnosis and retry and
+opens the existing recovery mode.
 
 ## Design
 
@@ -32,28 +38,29 @@ the file.
 
 | Concern | Behaviour |
 |---|---|
-| Saving | `local-storage` calls the `after…` hooks in `services/linkedFiles.ts` after every create / save / rename / duplicate / delete / version restore, so every save path reaches the file. |
-| Formats | `.odraft` (keeps everything), `.fountain`, `.fdx`; `.osf` files found in a folder too. Treatments and AV scripts are always `.odraft`. `.fadein` is not linkable (binary, non-atomic write). Serialising lives in `utils/linkedFileFormat.ts`, which Save on a file opened from disk now uses as well. |
-| Atomic writes | `save_text_atomic` (temp file + rename), with a 10 s timeout. |
+| Saving | `local-storage` calls the `after…` hooks in `src/scripts/renderer/services/linkedFiles.js` after every create / save / rename / duplicate / delete / version restore, so every save path reaches the file. |
+| Formats | `.odraft` (keeps everything), `.fountain`, `.fdx`; `.osf` files found in a folder too. Treatments and AV scripts are always `.odraft`. `.fadein` is not linkable (binary, non-atomic write). Serialising lives in `src/scripts/renderer/utils/linkedFileFormat.js`, which Save on a file opened from disk now uses as well. |
+| Atomic writes | `document:writeText` (temp file and rename), with a 10 s timeout. |
 | Drive offline | The library save succeeds; the link is marked pending and retried every minute and on window focus (`LinkedFileSync`). The status bar says "not saved to file". |
 | Changed elsewhere | Before writing, the file's mtime/hash is compared with what OpenDraft last wrote. A changed file is never overwritten: the link goes to `conflict`. On open and on window focus the file is re-checked — loaded if the library has nothing new, otherwise the writer is asked. |
 | Conflict | "Use the file's version" → the library's version (with unsaved edits) is checked into Version History first. "Keep OpenDraft's version" → the file's version is saved beside it as `Name (changed outside OpenDraft <date>).ext`. |
 | Lossy formats | Reloading a `.fountain`/`.fdx` keeps the library's notes, beats, profiles etc. that the format cannot carry (`mergeKeptMetadata`). |
 | Unchanged saves | A save that does not change what the file says is not written: the file is read back and re-serialised, and if that matches, it is left alone. Without this, merely opening a script rewrote its file in OpenDraft's own style (the first save after opening stores the editor's normalised copy). |
-| Rename | In a folder project the file follows the title (`rename_path`, never overwrites). |
-| Delete | Asks "Also delete the file?" (default no). A kept file is remembered in `project_folder_ignores` so the next scan does not re-add it. |
+| Rename | In a folder project the file follows the title (`document:rename`, never overwrites). |
+| Delete | Asks "Also delete the file?" (default no). A kept file is remembered in its project's list of ignored names so the next scan does not re-add it. |
 | Folder scan | On opening a folder project, new files in the folder become scripts. |
 | Project name | *Open Folder as Project* names the project after the folder — or after its parent when the folder is called `scripts`, `drafts`, `screenplays` etc., so `MyFilm/scripts` becomes "MyFilm". |
 | Same file twice | "Open File from Disk" on a linked file opens the library script instead; Save to File As refuses a file another script uses. |
-| Main thread | The folder commands run on Tauri's async pool, so a hung network share cannot freeze the window. |
+| Main thread | The folder handlers use asynchronous file I/O in the Electron main process. |
 
 ### Data
 
-- `script_files(script_id, project_id, path, format, synced_hash, synced_mtime, pending, last_error)` — no FK, because restoring a version deletes and re-inserts scripts.
-- `project_folder_ignores(project_id, name)`.
-- `projects.properties.folder_path` / `file_format`.
-- Settings (localStorage): `autoSaveLibrary`, `autoSaveFiles`, `autoSaveIntervalSeconds`, `defaultProjectFolder`, `defaultFileFormat`.
-- Rust: `stat_path`, `rename_path`, `read_text_path` (new); `list_dir_entries`, `ensure_dir`, `delete_file`, `save_text_atomic`, `probe_directory` moved off the main thread.
+- Project metadata includes `properties.folder_path` and `properties.file_format`.
+- The project file also records linked paths, synced hashes and modification
+  times, pending status, and ignored filenames. Restoring a checkpoint retains
+  the links long enough for the linked-file service to reconcile them.
+- Auto-save and default folder preferences live in the desktop renderer's
+  local storage.
 
 ### Auto-save
 
@@ -83,8 +90,8 @@ the file.
 
 ## Platforms
 
-Desktop only for linking (iOS/Android pickers give per-file handles, not folder
-paths). The auto-save settings apply everywhere.
+Linked folders are available in the Electron desktop app. The auto-save
+settings also apply to the browser editor.
 
 ## Known limits
 
@@ -94,11 +101,9 @@ paths). The auto-save settings apply everywhere.
   save); images stay in the library's assets.
 - Two projects cannot share one folder file; a scan skips files another
   project already links.
-- Android's Back button with auto-save off sends the app to the background
-  without asking; the work stays in the editor and in the recovery copy.
 
 
-## Manual test run (8 Oct 2026)
+## Historical manual test run (8 Oct 2026)
 
 **macOS (release build):** projects folder in Settings; New Project into a
 folder (Fountain); Save As into it wrote the file; auto-save rewrote it; an
@@ -145,6 +150,7 @@ on macOS.
 
 ## Tests
 
-`utils/linkedFileFormat.test.ts`, `services/linkedFiles.test.ts` (real service
-against fake tables / filesystem / library), `services/pendingSave.test.ts`,
-`stores/autoSaveSettings.test.ts`, `stores/documentOrigin.test.ts`.
+The renderer suite `src/scripts/renderer/services/linkedFiles.test.js` covers
+folder links, overwrite review and disconnected drives. The native suite
+`src/data/projectStore.test.cjs` covers disk persistence, concurrent updates,
+version restoration and migration from the previous library.
