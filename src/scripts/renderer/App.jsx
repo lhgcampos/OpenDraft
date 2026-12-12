@@ -54,7 +54,6 @@ function App() {
         <Route path="/project/:projectId/edit/:scriptId" element={<ScreenplayEditor />} />
         <Route path="/project/:projectId/treatment/:scriptId" element={<TreatmentEditor />} />
         <Route path="/project/:projectId/history/:scriptId/:commitHash" element={<ScreenplayEditor />} />
-        {online && <Route path="/collab/:collabToken" element={<ScreenplayEditor />} />}
         <Route path="/settings" element={<SettingsPageC />} />
         {pluginRoutes.map((r) => (
           <Route key={r.path} path={r.path} element={<r.component />} />

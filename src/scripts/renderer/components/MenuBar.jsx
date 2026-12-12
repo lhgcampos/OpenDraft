@@ -220,7 +220,6 @@ import {
   FaHighlighter,
   FaAdjust,
   FaToolbox,
-  FaUserFriends,
   FaMicrophoneAlt,
   FaSignInAlt,
   FaProjectDiagram,
@@ -357,11 +356,6 @@ function docHasAvBody(doc) {
 
 const MenuBar = ({
   editor,
-  onCollaborate,
-  onJoinCollab,
-  isCollabActive,
-  isCollabGuest,
-  canEditDocumentFormat = true,
   onDocumentSaved,
   screen = 'editor',
   fileItems,
@@ -1069,7 +1063,7 @@ const MenuBar = ({
   const autoSaveFiles = useSettingsStore((s) => s.autoSaveFiles);
   const autoSaveIntervalSeconds = useSettingsStore((s) => s.autoSaveIntervalSeconds);
   useEffect(() => {
-    if (!inEditor || !hasFileOrigin || !autoSaveFiles || isCollabGuest) return;
+    if (!inEditor || !hasFileOrigin || !autoSaveFiles) return;
     let running = false;
     const timer = setInterval(() => {
       if (running) return;
@@ -1081,7 +1075,7 @@ const MenuBar = ({
         .finally(() => { running = false; });
     }, autoSaveIntervalSeconds * 1000);
     return () => clearInterval(timer);
-  }, [inEditor, hasFileOrigin, autoSaveFiles, autoSaveIntervalSeconds, isCollabGuest, saveInPlace]);
+  }, [inEditor, hasFileOrigin, autoSaveFiles, autoSaveIntervalSeconds, saveInPlace]);
 
   // ── Page Setup ──
   const [pageSetupOpen, setPageSetupOpen] = useState(false);
@@ -1987,7 +1981,7 @@ const MenuBar = ({
   // ── File › Delete Script… ──
   // Only a script in the library: a file opened in place has nothing there to
   // delete, and deleting the writer's own file from a menu is not this item.
-  const canDeleteScript = Boolean(currentProject && currentScriptId) && !hasFileOrigin && !isCollabGuest;
+  const canDeleteScript = Boolean(currentProject && currentScriptId) && !hasFileOrigin;
 
   const handleOpenDeleteScript = useCallback(async () => {
     const project = currentProject;
@@ -2430,17 +2424,16 @@ const MenuBar = ({
 
   // The bars' file buttons run the menu handlers (PR #217), so those actions
   // still go through the unsaved-changes guard, the file origin, the library
-  // and the collaboration-guest check the menu items have.
   const runAppCommand = useCallback((command) => {
     try {
       switch (command) {
-        case 'new-script': if (!isCollabGuest) handleNewScreenplay(); break;
-        case 'import-script': if (!isCollabGuest) confirmOrRun(handleImport); break;
-        case 'import-docx': if (!isCollabGuest) handleImportDocx(); break;
-        case 'import-av': if (!isCollabGuest) confirmOrRun(handleImportAvSheet); break;
-        case 'open-script': if (!isCollabGuest) confirmOrRun(() => setOpenFileOpen(true)); break;
-        case 'open-file': if (!isCollabGuest) confirmOrRun(handleOpenInPlace); break;
-        case 'save-script': if (!isCollabGuest) void handleSave(); break;
+        case 'new-script': handleNewScreenplay(); break;
+        case 'import-script': confirmOrRun(handleImport); break;
+        case 'import-docx': handleImportDocx(); break;
+        case 'import-av': confirmOrRun(handleImportAvSheet); break;
+        case 'open-script': confirmOrRun(() => setOpenFileOpen(true)); break;
+        case 'open-file': confirmOrRun(handleOpenInPlace); break;
+        case 'save-script': void handleSave(); break;
         case 'export-pdf': handleExportPDF(); break;
         case 'reports': setReportsOpen(true); break;
         case 'title-page': useEditorStore.getState().setTitlePageEditorOpen(true); break;
@@ -2450,14 +2443,14 @@ const MenuBar = ({
       console.error('[MenuBar] app command failed', command, err);
       showToast(err instanceof Error ? err.message : String(err), 'error');
     }
-  }, [isCollabGuest, handleNewScreenplay, confirmOrRun, handleImport, handleImportDocx, handleImportAvSheet,
+  }, [handleNewScreenplay, confirmOrRun, handleImport, handleImportDocx, handleImportAvSheet,
     setOpenFileOpen, handleOpenInPlace, handleSave, handleExportPDF]);
 
   useEffect(() => {
     if (!inEditor) return;
     const onCommand = (event) => runAppCommand((event ).detail);
     const onReplace = (event) => {
-      if (!isCollabGuest) confirmOrRun((event ).detail);
+      confirmOrRun((event ).detail);
     };
     window.addEventListener(APP_COMMAND_EVENT, onCommand);
     window.addEventListener(REPLACE_DOCUMENT_EVENT, onReplace);
@@ -2465,7 +2458,7 @@ const MenuBar = ({
       window.removeEventListener(APP_COMMAND_EVENT, onCommand);
       window.removeEventListener(REPLACE_DOCUMENT_EVENT, onReplace);
     };
-  }, [inEditor, isCollabGuest, confirmOrRun, runAppCommand]);
+  }, [inEditor, confirmOrRun, runAppCommand]);
 
   // A command chosen on a project screen, run once the editor is ready.
   const pendingAppCommand = useEditorStore((s) => s.pendingAppCommand);
@@ -2609,14 +2602,15 @@ const MenuBar = ({
           e.preventDefault();
           if (e.shiftKey) {
             if (editor) addScriptNoteAtSelection(editor);
-          } else if (!isCollabGuest) {
+          } else {
             handleNewScreenplay();
           }
           break;
         case 's':
         case 'S':
           e.preventDefault();
-          if (!isCollabGuest) (e.shiftKey ? handleSaveAs() : handleSave());
+          if (e.shiftKey) handleSaveAs();
+          else handleSave();
           break;
         case 'p':
           e.preventDefault();
@@ -2646,7 +2640,7 @@ const MenuBar = ({
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [inEditor, editor, handleSave, handleSaveAs, handleNewScreenplay, handlePrint, isCollabGuest, setSearchOpen, setGoToPageOpen, setZoomLevel, setSpellModalOpen, setGrammarModalOpen]);
+  }, [inEditor, editor, handleSave, handleSaveAs, handleNewScreenplay, handlePrint, setSearchOpen, setGoToPageOpen, setZoomLevel, setSpellModalOpen, setGrammarModalOpen]);
 
   const handleExportDocx = useCallback(async () => {
     if (!editor) return;
@@ -3049,7 +3043,6 @@ const MenuBar = ({
       // Statistics, Script Format Preferences.
       label: t('menu:file.newScript'),
       shortcut: inEditor ? `${mod}N` : undefined,
-      disabled: isCollabGuest,
       action: fileCommand('new-script'),
     },
     ...(canOpenWindow ? [{
@@ -3070,10 +3063,10 @@ const MenuBar = ({
       children: [
         // Every format the picker takes, so Highland, WriterDuet and Celtx
         // are found here rather than guessed at.
-        { icon: <FaFileCode />, label: t('menu:file.scriptFile'), action: fileCommand('import-script'), disabled: isCollabGuest },
-        { icon: <FaFileWord />, label: 'Microsoft Word (.docx)…', action: fileCommand('import-docx'), disabled: isCollabGuest }, // i18n-ignore: format / brand name
+        { icon: <FaFileCode />, label: t('menu:file.scriptFile'), action: fileCommand('import-script') },
+        { icon: <FaFileWord />, label: 'Microsoft Word (.docx)…', action: fileCommand('import-docx') }, // i18n-ignore: format / brand name
         { separator: true, label: '' },
-        { icon: <FaFileExcel />, label: t('menu:file.avDocument'), action: fileCommand('import-av'), disabled: isCollabGuest },
+        { icon: <FaFileExcel />, label: t('menu:file.avDocument'), action: fileCommand('import-av') },
       ],
     },
     // Opens the library — projects and scripts held by OpenDraft, on this
@@ -3081,7 +3074,7 @@ const MenuBar = ({
     // directly above "Open from Files…" and claim the very thing that item
     // does. Naming the object rather than the source keeps the common action
     // short and lets the qualified one below carry the explanation.
-    { icon: <FaFolderOpen />, label: t('menu:file.openScript'), action: fileCommand('open-script'), disabled: isCollabGuest },
+    { icon: <FaFolderOpen />, label: t('menu:file.openScript'), action: fileCommand('open-script') },
     // Mobile only: edit a screenplay where it lives — Files/iCloud/Dropbox
     // on iOS, the Storage Access Framework on Android — instead of
     // importing a copy and exporting it back afterwards.
@@ -3091,7 +3084,6 @@ const MenuBar = ({
       // is just opening a file from disk.
       label: isDesktopApp() ? t('menu:file.openFileFromDisk') : t('menu:file.openFromFiles'),
       action: fileCommand('open-file'),
-      disabled: isCollabGuest,
     }] : []),
     // Desktop: a folder of screenplay files becomes a project that keeps
     // saving to them (issue #135).
@@ -3099,7 +3091,6 @@ const MenuBar = ({
       icon: <FaFolderOpen />,
       label: t('menu:file.openFolderAsProject'),
       action: () => { void handleOpenFolderAsProject(); },
-      disabled: isCollabGuest,
     }] : []),
   ];
 
@@ -3110,7 +3101,7 @@ const MenuBar = ({
       ...openingItems,
       // Also under Tools, where it has always been — but File is where people
       // look for their files, and a reviewer could not find delete at all.
-      { icon: <FaProjectDiagram />, label: t('menu:file.manageProjects'), action: goToProjects, disabled: isCollabGuest },
+      { icon: <FaProjectDiagram />, label: t('menu:file.manageProjects'), action: goToProjects },
       {
         // "Close Script", not "Close": the menu bar lives inside the window on
         // touch platforms, with no window chrome around it to make plain
@@ -3121,7 +3112,6 @@ const MenuBar = ({
         icon: <FaTimes />,
         label: t('menu:file.closeScript'),
         action: handleCloseDocument,
-        disabled: isCollabGuest,
       },
       // Both Save items name their destination when the two differ. A
       // document opened in place has an origin file, so ⌘S overwrites it while
@@ -3133,14 +3123,12 @@ const MenuBar = ({
         label: hasFileOrigin ? t('menu:file.saveToFile') : t('menu:file.saveScript'),
         shortcut: `${mod}S`,
         action: handleSave,
-        disabled: isCollabGuest,
       },
       {
         icon: <FaSave />,
         label: hasFileOrigin ? t('menu:file.saveToLibraryAs') : t('menu:file.saveScriptAs'),
         shortcut: `⇧${mod}S`,
         action: handleSaveAs,
-        disabled: isCollabGuest,
       },
       // Desktop: keep the script in a file of the writer's choosing — on a
       // RAID, a network share, a project's own folder (issue #135).
@@ -3148,7 +3136,6 @@ const MenuBar = ({
         icon: <FaSave />,
         label: t('menu:file.saveToFileAs'),
         action: () => { void handleSaveToFileAs(); },
-        disabled: isCollabGuest,
       }] : []),
       { separator: true, label: '' },
       // On its own, away from Close and Save, and confirmed by typing the
@@ -3166,9 +3153,9 @@ const MenuBar = ({
       {
         icon: <FaFileExport />, label: t('menu:file.export'),
         children: [
-          { icon: <FaFileCode />, label: 'Final Draft (.fdx)', action: handleExportFDX, disabled: isCollabGuest }, // i18n-ignore: format / brand name
-          { icon: <FaFileAlt />, label: 'Fountain (.fountain)', action: handleExportFountain, disabled: isCollabGuest }, // i18n-ignore: format / brand name
-          { icon: <FaFileCode />, label: 'Fade In (.fadein)', action: handleExportFadeIn, disabled: isCollabGuest }, // i18n-ignore: format / brand name
+          { icon: <FaFileCode />, label: 'Final Draft (.fdx)', action: handleExportFDX }, // i18n-ignore: format / brand name
+          { icon: <FaFileAlt />, label: 'Fountain (.fountain)', action: handleExportFountain }, // i18n-ignore: format / brand name
+          { icon: <FaFileCode />, label: 'Fade In (.fadein)', action: handleExportFadeIn }, // i18n-ignore: format / brand name
           { icon: <FaFilePdf />, label: 'PDF…', action: handleExportPDF }, // i18n-ignore: format / brand name
           {
             icon: <FaFilePdf />, label: t('menu:file.pdfRevisedPagesOnly'), action: handleExportRevisedPDF,
@@ -3186,7 +3173,7 @@ const MenuBar = ({
             disabled: !editor,
           },
           { icon: <FaFileWord />, label: 'Microsoft Word (.docx)', action: handleExportDocx }, // i18n-ignore: format / brand name
-          { icon: <FaFile />, label: 'OpenDraft (.odraft)', action: handleExportOdraft, disabled: isCollabGuest }, // i18n-ignore: format / brand name
+          { icon: <FaFile />, label: 'OpenDraft (.odraft)', action: handleExportOdraft }, // i18n-ignore: format / brand name
           { separator: true, label: '' },
           {
             icon: <FaListUl />, label: t('menu:file.exportOutline'),
@@ -3239,10 +3226,9 @@ const MenuBar = ({
       { separator: true, label: '' },
       {
         icon: <FaCodeBranch />, label: t('menu:file.versions'),
-        disabled: isCollabGuest,
         children: [
-          { icon: <FaUpload />, label: t('menu:file.checkIn'), action: handleCheckinOpen, disabled: isCollabGuest },
-          { icon: <FaHistory />, label: t('menu:file.versionHistory'), action: () => setVersionHistoryOpen(true), disabled: isCollabGuest },
+          { icon: <FaUpload />, label: t('menu:file.checkIn'), action: handleCheckinOpen },
+          { icon: <FaHistory />, label: t('menu:file.versionHistory'), action: () => setVersionHistoryOpen(true) },
           { separator: true, label: '' },
           {
             icon: <FaExchangeAlt />,
@@ -3263,9 +3249,8 @@ const MenuBar = ({
         { separator: true, label: '' },
         {
           icon: <FaArchive />, label: t('menu:file.backups'),
-          disabled: isCollabGuest,
           children: [
-            { icon: <FaArchive />, label: t('menu:file.backUpNow'), action: handleBackupNow, disabled: isCollabGuest },
+            { icon: <FaArchive />, label: t('menu:file.backUpNow'), action: handleBackupNow },
             { icon: <FaHistory />, label: t('menu:file.recoverBackup'), action: () => setRecoverBackupOpen(true) },
             { separator: true, label: '' },
             // No mobile equivalent: neither platform lets an app open the
@@ -3278,7 +3263,7 @@ const MenuBar = ({
         },
       ] : []),
       { separator: true, label: '' },
-      { icon: <FaCog />, label: t('menu:file.pageSetup'), action: () => setPageSetupOpen(true), disabled: !canEditDocumentFormat },
+      { icon: <FaCog />, label: t('menu:file.pageSetup'), action: () => setPageSetupOpen(true) },
       // "Include Title Page" used to sit here. It moved to the Title Page
       // dialog (Format ▸ Title Page): a bare entry in a long File menu is not
       // where anyone looks for it — the writer who wants the title page kept
@@ -3325,7 +3310,7 @@ const MenuBar = ({
         {
           icon: <FaHistory />, label: t('menu:edit.paragraphHistory'),
           action: () => useProjectStore.getState().setParagraphHistoryOpen(true),
-          disabled: !editor || isCollabGuest,
+          disabled: !editor,
         },
         {
           // The same actions as the right-click menu's Alternates, which a
@@ -3573,8 +3558,8 @@ const MenuBar = ({
         { separator: true, label: '' },
         { icon: <FaFileAlt />, label: t('menu:format.titlePage'), action: () => useEditorStore.getState().setTitlePageEditorOpen(true) },
         { icon: <FaStream />, label: t('menu:format.genrePacing'), title: t('menu:format.genresForThisScriptAndThe'), action: () => useEditorStore.getState().setScriptProfileOpen(true) },
-        { icon: <FaFileAlt />, label: t('menu:format.formattingTemplate', { name: activeTemplate.name }), action: () => setTemplateSelectOpen(true), disabled: !canEditDocumentFormat },
-        { icon: <FaTextHeight />, label: t('menu:format.lineSpacing'), title: t('menu:format.lineSpacingTip'), action: () => setLineSpacingOpen(true), disabled: !canEditDocumentFormat },
+        { icon: <FaFileAlt />, label: t('menu:format.formattingTemplate', { name: activeTemplate.name }), action: () => setTemplateSelectOpen(true) },
+        { icon: <FaTextHeight />, label: t('menu:format.lineSpacing'), title: t('menu:format.lineSpacingTip'), action: () => setLineSpacingOpen(true) },
         { icon: <FaFileAlt />, label: t('menu:format.scriptFormatPreferences'), action: () => setFormatPrefsOpen({ firstRun: false, afterSave: null }) },
       ],
     },
@@ -3714,16 +3699,8 @@ const MenuBar = ({
       id: 'Tools',
       label: t('menu:tools.tools'),
       items: [
-        ...(online ? [{
-          icon: <FaUserFriends />, label: t('menu:tools.collaboration'),
-          children: [
-            { icon: <FaUserFriends />, ...check(!!isCollabActive, t('menu:tools.collaborate')), action: onCollaborate, disabled: isCollabGuest },
-            { icon: <FaSignInAlt />, label: t('menu:tools.joinCollaboration'), action: onJoinCollab, disabled: isCollabGuest },
-          ],
-        }] : []),
         {
           // Edits become suggestions for the writer to accept (editor/suggestions).
-          // A collaborator invited to suggest cannot turn it off.
           icon: <FaUserEdit />,
           ...check(suggesting, t('menu:tools.suggestChanges')),
           title: suggestLocked ? t('menu:tools.suggestChangesTip') : t('menu:tools.suggestChangesTip2'),
@@ -3736,7 +3713,7 @@ const MenuBar = ({
         },
         { icon: <FaUserEdit />, label: t('menu:tools.reviewSuggestions'), action: () => useSuggestModeStore.getState().setPanelOpen(true) },
         { separator: true, label: '' },
-        { icon: <FaProjectDiagram />, label: t('menu:tools.manageProjects'), action: goToProjects, disabled: isCollabGuest },
+        { icon: <FaProjectDiagram />, label: t('menu:tools.manageProjects'), action: goToProjects },
         { icon: <FaBoxes />, label: t('menu:tools.assetManager'), action: () => useAssetStore.getState().toggleAssetManager() },
         { separator: true, label: '' },
         {
@@ -3783,7 +3760,7 @@ const MenuBar = ({
             {
               icon: <FaCalendarAlt />, label: t('menu:tools.shootingSchedule'), action: () => setScheduleOpen(true),
               title: t('menu:tools.shootingScheduleTip'),
-              disabled: !editor || isCollabGuest,
+              disabled: !editor,
             },
           ],
         },
@@ -3856,7 +3833,7 @@ const MenuBar = ({
                   {
                     icon: <FaLock />,
                     ...check(elementReferencesLocked, t('menu:tools.lockElementNumbers')),
-                    disabled: !editor || !formatNumbersElements || isCollabGuest,
+                    disabled: !editor || !formatNumbersElements,
                     action: () => {
                       if (!editor) return;
                       const ok = elementReferencesLocked
@@ -3876,7 +3853,7 @@ const MenuBar = ({
                     ? [{
                         icon: <FaUnlock />,
                         label: t('menu:tools.useAutomaticElementNumbers'),
-                        disabled: !editor || isCollabGuest,
+                        disabled: !editor,
                         action: () => {
                           if (editor?.commands.unlockElementNumbers()) {
                             showToast(t('menu:toasts.elementNumbersAutomatic'), 'success');
@@ -3888,7 +3865,7 @@ const MenuBar = ({
                     icon: <FaPencilAlt />,
                     label: t('menu:tools.editElementNumber'),
                     action: editElementNumber,
-                    disabled: !editor || !selectedNumberTarget || isCollabGuest,
+                    disabled: !editor || !selectedNumberTarget,
                   },
                 ]
               : []),
@@ -3896,7 +3873,6 @@ const MenuBar = ({
               icon: <FaSlidersH />, label: t('menu:tools.elementNumbering'),
               title: t('menu:tools.elementNumberingTip'),
               action: () => setTemplateSelectOpen(true),
-              disabled: !canEditDocumentFormat,
             },
             { separator: true, label: '' },
             {
@@ -4637,13 +4613,13 @@ const MenuBar = ({
         </div>
       </ModalOverlay>
     )}
-    {pageSetupOpen && canEditDocumentFormat && (
+    {pageSetupOpen && (
       <PageSetupDialog onClose={() => setPageSetupOpen(false)} />
     )}
-    {templateSelectOpen && canEditDocumentFormat && (
+    {templateSelectOpen && (
       <TemplateSelectDialog editor={editor} onClose={() => setTemplateSelectOpen(false)} />
     )}
-    {lineSpacingOpen && canEditDocumentFormat && (
+    {lineSpacingOpen && (
       <LineSpacingDialog editor={editor} onClose={() => setLineSpacingOpen(false)} />
     )}
     {formatPrefsOpen && (

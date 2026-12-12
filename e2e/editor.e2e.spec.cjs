@@ -120,6 +120,18 @@ test('opens a real window offline and isolates native IPC from web content', asy
   await expect(writingSurface(second)).toContainText('The editor still writes with the network disabled.');
 });
 
+test('suggests and undoes a local edit without a collaboration session', async ({ desktop }) => {
+  const { page } = await desktop.launch();
+  await handleWelcome(page);
+  await menu(page, 'Tools', 'Suggest Changes');
+  const editor = writingSurface(page);
+  await editor.click();
+  await page.keyboard.insertText('A witness steps into the room.');
+  await expect(editor.locator('ins.suggestion-insert')).toContainText('A witness steps into the room.');
+  await editor.press(`${modifier}+z`);
+  await expect(editor.locator('ins.suggestion-insert')).toHaveCount(0);
+});
+
 test('opens, paginates and exports a feature-length screenplay through native IPC', async ({ desktop }) => {
   const { app, page } = await desktop.launch();
   const screenplay = path.join(desktop.directory, 'Feature.fountain');

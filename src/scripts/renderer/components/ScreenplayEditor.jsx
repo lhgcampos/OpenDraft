@@ -13,8 +13,6 @@ import { t as tg } from '../i18n/index.js';
 import { templatePlaceholder } from '../editor/elementLabels.js';
 import { useEditor, EditorContent, } from '@tiptap/react';
 import History from '@tiptap/extension-history';
-import Collaboration from '@tiptap/extension-collaboration';
-import CollaborationCursor from '@tiptap/extension-collaboration-cursor';
 import Dropcursor from '@tiptap/extension-dropcursor';
 import Gapcursor from '@tiptap/extension-gapcursor';
 import Placeholder from '@tiptap/extension-placeholder';
@@ -22,8 +20,6 @@ import { RevisionMark } from '../editor/extensions/RevisionMark.js';
 import { LockedPages } from '../editor/extensions/LockedPages.js';
 import { assignSceneNumbers } from '../utils/sceneNumbers.js';
 import { Extension } from '@tiptap/core';
-import * as Y from 'yjs';
-import { HocuspocusProvider } from '@hocuspocus/provider';
 
 import { ScriptNoteMark, TagMark, AvKeymap, AvCueDecorations, StartsNewPage, Bookmark, Alternates, Suggestions } from '../editor/extensions/index.js';
 import { baseScreenplayExtensions, screenplayFormattingExtensions, screenplayAlignment, screenplayBlockExtensions, screenplayElementTypes as ALL_ELEMENT_TYPES } from '../editor/screenplaySchema.js';
@@ -174,23 +170,8 @@ import { api, isSharedProjectId } from '../services/api.js';
 import { cloudApi } from '../services/cloudApi.js';
 import { projectApi } from '../services/projectApi.js';
 import { scriptApi } from '../services/scriptApi.js';
-import { getApiBase, getCollabWsUrl } from '../config.js';
 import { showToast } from './Toast.jsx';
 import { useSuggestModeStore, suggestionAuthor } from '../stores/suggestModeStore.js';
-import { suggesterIdOf } from '../utils/suggesterId.js';
-
-/**
- * How collab-server/src/services/suggestionGuard closes a connection over a
- * refused change. Hocuspocus closes one document of a shared socket with the
- * reason it was given but a plain code, so the reason is what to look for.
- */
-const SUGGESTION_REFUSED_REASON = 'suggestion-refused';
-
-
-/** The role an invite carries, as the editor understands it; anything unknown is an editor's, as before. */
-function collabRoleOf(role) {
-  return role === 'viewer' || role === 'suggester' ? role : 'editor';
-}
 
 /** Said once in a while, not on every keystroke, when a suggester tries what a suggestion cannot carry. */
 let blockedToastAt = 0;
@@ -241,22 +222,16 @@ import { plotlineIdsOf } from '../utils/plotlines.js';
 import StoryTimeline from './StoryTimeline.jsx';
 import { titlePageRuleId, AV_BLOCK_RULE_ID } from '../stores/formattingTypes.js';
 import { titlePageStyleField } from '../utils/customTitlePage.js';
-import ShareDialog from './ShareDialog.jsx';
-import CollabLoginDialog from './CollabLoginDialog.jsx';
-import JoinCollabDialog from './JoinCollabDialog.jsx';
 import CompareVersionPicker from './CompareVersionPicker.jsx';
-import { recoverRejectedCollaboration } from '../services/rejectedCollabRecovery.js';
-import { reviewServerSupportsFormatting, reviewAuthToken, hasPendingFormat, isReviewRefusal, reviewCapability } from '../services/reviewProtocol.js';
 import ZoomPanel from './ZoomPanel.jsx';
 import { captureZoomAnchor, isMultiTouch, restoreZoomAnchor, } from '../utils/zoomAnchor.js';
 import { isNoteResolved } from '../utils/noteThreads.js';
 import { useIsTouchDevice, useSwipeEdge, usePinchZoom } from '../hooks/useTouch.js';
 import { useSettingsStore } from '../stores/settingsStore.js';
 import { useLinkedFileStore, autoSaveAppliesToOpenDocument } from '../stores/linkedFileStore.js';
-import { startCollabSync, stopCollabSync } from '../services/collabSync.js';
-import { errorText, forgetLiveMoves, isMovingToLive, isScriptLiveError, keepEditsBeside, moveToLiveSession, openLiveScript, opensLive } from '../services/liveScripts.js';
-import { collabAuthApi, setLogoutCollabTeardown, setLogoutEditorReset, ensureCollabAuthenticated, collabAuthUnavailableMessage } from '../services/collabAuth.js';
-import { getOS, isIpad, platformFetch, isNativeApp, isDesktopApp, needsSelectionHandles } from '../services/platform.js';
+import { isScriptLiveError, keepEditsBeside, opensLive } from '../services/liveScripts.js';
+import { setLogoutEditorReset } from '../services/collabAuth.js';
+import { getOS, isIpad, isNativeApp, isDesktopApp, needsSelectionHandles } from '../services/platform.js';
 import { reportSaveError } from '../stores/saveErrorStore.js';
 import { offlineCloudStatus, readOfflineCloudMerge, resolveOfflineCloudConflict, subscribeOfflineCloud } from '../services/offlineCloud.js';
 import { MergeConflictDialog, } from './MergeConflictDialog.jsx';
@@ -316,15 +291,6 @@ async function syncLinkedFileBeforeOpen(
   }
 }
 
-// Vibrant dark colors for collaboration cursors and avatars
-const COLLAB_COLORS = [
-  '#7C3AED', '#DC2626', '#D97706', '#059669', '#2563EB',
-  '#DB2777', '#7C2D12', '#4338CA', '#0E7490', '#9333EA',
-];
-function randomCollabColor() {
-  return COLLAB_COLORS[Math.floor(Math.random() * COLLAB_COLORS.length)];
-}
-
 // Default next element type when pressing Enter
 const DEFAULT_NEXT_TYPE = {
   sceneHeading: 'action',
@@ -341,89 +307,6 @@ const DEFAULT_NEXT_TYPE = {
   showEpisode: 'action',
   castList: 'castList',
 };
-
-/**
- * Load a shared script's project and saved content for a collaboration guest.
- *
- * Best-effort: the backend serves a project only to its owner, so a guest
- * signed in as somebody else — or not at all — gets nulls back. That is fine:
- * the guest edits the host's live Yjs document, and the saved copy only lets
- * the editor show text before the first sync. Plain fetches on purpose, so a
- * refusal cannot raise the sign-in prompt.
- */
-async function fetchSharedScript(projectId, scriptId, collabWsUrl = getCollabWsUrl()) {
-  // Try multiple backends (local + alternatives) for cross-backend joins.
-  // Derive host from the collab server URL so cross-machine access works.
-  const collabHttpUrl = collabWsUrl.replace(/^ws/, 'http');
-  const collabHost = (() => { try { return new URL(collabHttpUrl).hostname; } catch { return 'localhost'; } })();
-  const backends = [
-    getApiBase(),
-    `http://${collabHost}:8000/api`,
-    `http://${collabHost}:18321/api`,
-  ].filter((v, i, a) => a.indexOf(v) === i);
-
-  let project = null;
-  let scriptResp = null;
-  for (const base of backends) {
-    try {
-      const pRes = await platformFetch(`${base}/projects/${projectId}`);
-      if (!pRes.ok) continue;
-      project = await pRes.json();
-      const sRes = await platformFetch(`${base}/projects/${projectId}/scripts/${scriptId}`);
-      if (!sRes.ok) continue;
-      scriptResp = await sRes.json();
-      break;
-    } catch { /* try next */ }
-  }
-  return { project, scriptResp };
-}
-
-/** The collab server refused an invite: revoked, expired or never issued there. */
-class CollabInviteRefusedError extends Error {}
-
-/**
- * Look an invite up on the collab server the session lives on.
- *
- * A guest's own settings may name a different server (or none — the default
- * is production), so the lookup goes to `collabWsUrl`, the server the guest
- * actually joined through. A plain fetch, like joining: the invite is the
- * credential, and the guest's own sign-in has no say. Only when that server
- * cannot be reached at all does it fall back to the configured one.
- */
-async function lookupCollabSession(token, collabWsUrl) {
-  const collabHttpUrl = collabWsUrl.replace(/^ws/, 'http');
-  let res;
-  try {
-    res = await platformFetch(`${collabHttpUrl}/api/collab/session/${token}`);
-  } catch (err) {
-    console.warn(`[Collab] ${collabHttpUrl} unreachable for invite lookup, trying the configured server:`, err);
-    return api.validateCollabSession(token);
-  }
-  if (res.ok) return res.json();
-  const detail = await res.text().catch(() => '');
-  if (res.status === 404) throw new CollabInviteRefusedError(`Invite refused by ${collabHttpUrl}: ${detail}`);
-  throw new Error(`Collab server ${collabHttpUrl} answered ${res.status}: ${detail}`);
-}
-
-/** The ProseMirror document to seed a collab room with, or null if there is none. */
-function collabSeedFrom(content) {
-  if (!content || typeof content !== 'object') return null;
-  const doc = content ;
-  if (doc.type === 'doc') {
-    return stripSaveMetadata(doc).pmDoc;
-  }
-  return Object.keys(doc).length > 0 ? doc : null;
-}
-
-/**
- * Hours from now until `expiresAt`, for a token meant to last as long as the
- * session the host started. Never under an hour, so a session about to lapse
- * (or an unreadable timestamp) still gets a usable token.
- */
-function collabHoursLeft(expiresAt) {
-  const ms = expiresAt ? Date.parse(expiresAt) - Date.now() : NaN;
-  return Number.isFinite(ms) ? Math.max(1, ms / 3_600_000) : 1;
-}
 
 /**
  * Which element the caret is standing on, or null when nothing answers.
@@ -555,7 +438,7 @@ let launchDocumentOpened = false;
 
 const ScreenplayEditor = () => {
   const { t: tl, i18n: i18nInstance } = useTranslation(['editor', 'common', 'story']);
-  const { projectId: urlProjectId, scriptId: urlScriptId, commitHash: urlCommitHash, collabToken: urlCollabToken } = useParams();
+  const { projectId: urlProjectId, scriptId: urlScriptId, commitHash: urlCommitHash } = useParams();
   const navigate = useNavigate();
   const goBack = useGoBack();
   const isHistoryMode = Boolean(urlCommitHash);
@@ -617,32 +500,6 @@ const ScreenplayEditor = () => {
 
 
 (null);
-
-  // ── Collaboration state ──
-  const [collabMode, setCollabMode] = useState(false);
-  const alternatesCollabRef = useRef(collabMode);
-  alternatesCollabRef.current = collabMode;
-  const [collabUserName, setCollabUserName] = useState('Owner');
-  const [isCollabHost, setIsCollabHost] = useState(false);
-  const [collabRole, setCollabRole] = useState('editor');
-  // A suggester stays in suggest mode for as long as they are in the session.
-  useEffect(() => {
-    const store = useSuggestModeStore.getState();
-    const locked = collabMode && collabRole === 'suggester';
-    if (locked !== store.locked) store.setLocked(locked);
-  }, [collabMode, collabRole]);
-  const [shareDialogOpen, setShareDialogOpen] = useState(false);
-  const [collabLoginOpen, setCollabLoginOpen] = useState(false);
-  const [joinCollabOpen, setJoinCollabOpen] = useState(false);
-  const [collabUsers, setCollabUsers] = useState([]);
-  const collabColor = useMemo(() => randomCollabColor(), []);
-  const [collabConnectionState, setCollabConnectionState] = useState('connecting');
-  // ── Collaboration activity log ──
-  const [collabActivityLog, setCollabActivityLog] = useState([]);
-  const [collabActivityOpen, setCollabActivityOpen] = useState(false);
-  const addCollabActivity = useCallback((message) => {
-    setCollabActivityLog((prev) => [...prev.slice(-49), { time: new Date(), message }]);
-  }, []);
 
   // ── Panel resize state ──
   const [navWidth, setNavWidth] = useState(240);
@@ -730,405 +587,6 @@ const ScreenplayEditor = () => {
     const left = dockLayout ? (startDockVisible ? navWidth : 0) : (navigatorOpen ? effectiveNavWidth : 0);
     if (useEditorStore.getState().navPanelWidth !== left) useEditorStore.getState().setNavPanelWidth(left);
   });
-
-  // Yjs document & provider — stable across renders while collab is active
-  const ydocRef = useRef(null);
-  const providerRef = useRef(null);
-  // Editor ref for onSynced callback to seed content when Yjs doc is empty
-  const collabEditorRef = useRef(null);
-  // Track current collab document name to prevent duplicate setup (React StrictMode)
-  const collabDocNameRef = useRef(null);
-  // Every room the host has had open this session. A guest who did not follow
-  // a document switch is still in an earlier one, so ending the session has
-  // to close all of them, not only the current one.
-  const collabSessionDocsRef = useRef([]);
-  // When the invite the host picked in the Share dialog runs out. The host's
-  // own token, and the invites for any document switched to, last that long:
-  // the server checks a token on every reconnect, so a shorter one cuts the
-  // host off at the first network blip after it lapses.
-  const collabSessionExpiresAtRef = useRef(null);
-  // True from the moment sign-out ends a collab session until the editor has
-  // been reset. Turning collab mode off re-arms the URL loader while the URL
-  // still names the script, and a reload landing mid sign-out put the script
-  // back on screen after the reset had cleared it.
-  const signingOutRef = useRef(false);
-
-  const collabSetupEpoch = useRef(0);
-  const rejectedCollabDocRef = useRef(null);
-
-  // Cleanup collab provider
-  const destroyCollab = useCallback(() => {
-    collabSetupEpoch.current++;
-    stopCollabSync();
-    collabDocNameRef.current = null;
-    if (providerRef.current) {
-      providerRef.current.destroy();
-      providerRef.current = null;
-    }
-    if (ydocRef.current) {
-      ydocRef.current.destroy();
-      ydocRef.current = null;
-    }
-    useSuggestModeStore.getState().setUid(null);
-    useSuggestModeStore.getState().setFormatSuggesting(true);
-    setCollabUsers([]);
-  }, []);
-
-  // Guard to prevent duplicate collab-exit handling (awareness fires multiple
-  // times, and onAuthenticationFailed may also fire after session-ended).
-  const collabExitingRef = useRef(false);
-
-  // Called when host broadcasts session-ended — guest auto-disconnects
-  const handleSessionEnded = useCallback(() => {
-    if (collabExitingRef.current) return;
-    collabExitingRef.current = true;
-    showToast(tg('editor:toast.hostEnded'), 'info');
-    destroyCollab();
-    setCollabMode(false);
-    setIsCollabHost(false);
-    setCollabRole('editor');
-    // Clear project context so sample content can't overwrite the real file on save
-    setCurrentProject(null);
-    setCurrentScriptId(null);
-    setDocumentTitle('Untitled Screenplay');
-    setEditorKey((k) => k + 1);
-    // replace, not push: the session behind us is over, and leaving
-    // /collab/:token on the stack puts a dead session one Back press away.
-    navigate('/', { replace: true });
-  }, [destroyCollab, navigate, setCurrentProject, setCurrentScriptId, setDocumentTitle]);
-
-  // Shared invite of the last host document switch this guest followed.
-  const followedSwitchTokenRef = useRef('');
-  // The collab server this session is on — the one from the invite link,
-  // which need not be the one in Settings. Following the host stays there.
-  const collabWsUrlRef = useRef('');
-  const handleSessionEndedRef = useRef(handleSessionEnded);
-  handleSessionEndedRef.current = handleSessionEnded;
-
-  // Ref for document-switch handler (defined after setupCollab to avoid circular dependency)
-  const handleDocumentSwitchRef = useRef(() => {});
-
-  const setupCollab = useCallback(async (docName, inviteToken, _userName, isHost = false, overrideWsUrl, role = 'editor') => {
-    // Skip if already setting up the same document (prevents React StrictMode
-    // double-invoke from destroying a provider that's still connecting)
-    if (collabDocNameRef.current === docName && providerRef.current) {
-      return true;
-    }
-    const setupEpoch = ++collabSetupEpoch.current;
-    const wsUrl = overrideWsUrl || getCollabWsUrl();
-    const formatSuggesting = await reviewServerSupportsFormatting(wsUrl);
-    if (setupEpoch !== collabSetupEpoch.current) return false;
-    if (!formatSuggesting && hasPendingFormat(collabInitialContent.current)) {
-      showToast(tg('editor:toast.resolvePendingFormat'), 'error');
-      return false;
-    }
-    destroyCollab();
-    useSuggestModeStore.getState().setFormatSuggesting(formatSuggesting);
-    collabDocNameRef.current = docName;
-    collabExitingRef.current = false;
-    // What this window's suggestions are signed with in the session, as the
-    // collab server works it out from the same token (utils/suggesterId).
-    useSuggestModeStore.getState().setUid(suggesterIdOf(inviteToken));
-    setCollabConnectionState('connecting');
-    setCollabActivityLog([]);
-    addCollabActivity(tg('editor:activity.starting'));
-    const ydoc = new Y.Doc();
-
-    // Build compound token: "jwt:<access>|invite:<invite>" when auth is available and valid
-    const { collabAuth } = useSettingsStore.getState();
-    let token = inviteToken;
-    if (collabAuth.accessToken) {
-      // Check JWT expiry client-side to avoid sending expired tokens. An
-      // expired or unreadable one just means using the invite token alone —
-      // never sign out over it: the refresh token is what keeps the session,
-      // and the next authed request renews the access token from it.
-      try {
-        const payload = JSON.parse(atob(collabAuth.accessToken.split('.')[1]));
-        if (payload.exp && payload.exp * 1000 > Date.now()) {
-          token = `jwt:${collabAuth.accessToken}|invite:${inviteToken}`;
-        }
-      } catch (err) {
-        console.warn('[Collab] could not read the access token, joining with the invite only:', err);
-      }
-    }
-
-    // Use the collab server URL extracted from the invite link if provided,
-    // otherwise fall back to the local setting.
-    collabWsUrlRef.current = wsUrl;
-    console.log(`[Collab] setupCollab: docName="${docName}", wsUrl="${wsUrl}", isHost=${isHost}, tokenPrefix="${inviteToken.slice(0, 8)}..."`);
-
-    const handleCollabRefusal = (reason, source) => {
-      // Ignore auth failures from a stale provider (e.g. old provider fires
-      // after host switched documents and a new provider replaced it)
-      if (providerRef.current !== provider) return;
-      // Skip if session-ended already handled the exit
-      if (collabExitingRef.current) {
-        provider.disconnect();
-        return;
-      }
-      collabExitingRef.current = true;
-
-      console.error(`[Collab] Collaboration refused for "${docName}": ${reason}`);
-      // Hocuspocus reports a refused invite as "permission-denied" — what a
-      // guest gets back once the host has ended the session and revoked it.
-      // A link that was bad from the start never gets this far: joining
-      // validates it first.
-      const isSessionEnded = reason?.includes('expired') || reason?.includes('Invalid')
-        || reason === 'permission-denied';
-      const refusalMessage = source === 'authentication'
-        ? tg('editor:toast.unableToJoin', { reason })
-        : reason;
-      showToast(
-        isSessionEnded
-          ? tg('editor:toast.sessionHasEnded')
-          : refusalMessage,
-        isSessionEnded ? 'info' : 'error',
-      );
-      // Preserve any local text/proposals made while connecting. An auth
-      // refusal must not turn the pending Y.Doc into a discarded document.
-      const localEditor = collabEditorRef.current;
-      const localDoc = localEditor && !localEditor.isDestroyed ? localEditor.getJSON() : null;
-      const project = useProjectStore.getState();
-      recoverRejectedCollaboration({
-        isHost,
-        projectId: project.currentProject?.id ?? null,
-        scriptId: project.currentScriptId,
-        doc: localDoc && docHasAnyText(localDoc) ? localDoc : null,
-        preserve: (doc, projectId, scriptId) => {
-          rejectedCollabDocRef.current = doc;
-          stashSessionDoc({ doc, projectId, scriptId });
-        },
-        disconnect: () => provider.configuration.websocketProvider.disconnect(),
-        isCurrent: () => providerRef.current === provider,
-        leave: () => {
-          destroyCollab();
-          setCollabMode(false);
-          setCollabRole('editor');
-        },
-        clearGuestProject: () => {
-          setCurrentProject(null);
-          setCurrentScriptId(null);
-          setDocumentTitle('Untitled Screenplay');
-          navigate('/', { replace: true });
-        },
-        markUnsaved: () => useEditorStore.getState().setSaveStatus('unsaved'),
-        remount: () => setEditorKey((k) => k + 1),
-      });
-    };
-
-    const provider = new HocuspocusProvider({
-      url: wsUrl,
-      name: docName,
-      document: ydoc,
-      token: reviewAuthToken(token),
-      onStateless: ({ payload }) => {
-        if (providerRef.current !== provider) return;
-        const enabled = reviewCapability(payload);
-        if (enabled !== null) useSuggestModeStore.getState().setFormatSuggesting(enabled);
-      },
-      onConnect: () => {
-        console.log(`[Collab] Connected to room "${docName}" (${isHost ? 'host' : 'guest'})`);
-        setCollabConnectionState('connected');
-        addCollabActivity(tg('editor:activity.connected'));
-      },
-      onClose: ({ event }) => {
-        console.log(`[Collab] Connection closed for "${docName}": code=${event.code}`);
-        setCollabConnectionState('disconnected');
-        addCollabActivity(tg('editor:activity.connectionLost', { code: event.code }));
-
-        // The server refused a change from a suggester that was not a
-        // suggestion (collab-server/src/services/suggestionGuard). Reconnecting
-        // would send the same change again, so stop and say so.
-        if (isReviewRefusal((event ).reason, event.code)) {
-          handleCollabRefusal(
-            'Formatting suggestions cannot sync with an older app in this session. Your local text is retained. Resolve pending formatting suggestions or ask everyone to update before rejoining.',
-            'update',
-          );
-          return;
-        }
-
-        if ((event ).reason === SUGGESTION_REFUSED_REASON) {
-          provider.disconnect();
-          showToast(tg('editor:toast.serverRefusedChange'), 'error');
-          return;
-        }
-
-        // The server closed this document but left the socket open — what
-        // Hocuspocus does when the host ends the session (close-document) or
-        // an idle room is evicted. The provider only reconnects when the
-        // socket itself drops, so without this a guest sat on "Reconnecting…"
-        // until the socket timed out, a minute or more. Reconnect now: an
-        // invite the host revoked is refused at once (onAuthenticationFailed
-        // takes the guest out), and a valid one simply resyncs.
-        const socket = (event ).target;
-        const socketStillOpen = typeof WebSocket !== 'undefined'
-          && socket instanceof WebSocket && socket.readyState === WebSocket.OPEN;
-        if (socketStillOpen && !collabExitingRef.current) {
-          setTimeout(() => {
-            if (providerRef.current !== provider || collabExitingRef.current) return;
-            console.log(`[Collab] Server closed "${docName}" — reconnecting to re-check access`);
-            const socketProvider = provider.configuration.websocketProvider;
-            // connect() is a no-op until the old socket has finished closing,
-            // so reconnect from its disconnect event rather than straight away.
-            const reconnect = () => {
-              socketProvider.off('disconnect', reconnect);
-              if (providerRef.current !== provider || collabExitingRef.current) return;
-              provider.connect().catch((err) => {
-                console.error(`[Collab] Could not reconnect to "${docName}":`, err);
-              });
-            };
-            try {
-              socketProvider.on('disconnect', reconnect);
-              provider.disconnect();
-            } catch (err) {
-              socketProvider.off('disconnect', reconnect);
-              console.error(`[Collab] Could not reconnect to "${docName}":`, err);
-            }
-          }, 0);
-        }
-      },
-      onSynced: ({ state }) => {
-        console.log(`[Collab] Synced for "${docName}": state=${state}, isHost=${isHost}`);
-        if (state) {
-          setCollabConnectionState('synced');
-          addCollabActivity(tg('editor:activity.synced'));
-        }
-        // After initial sync, if the Yjs doc is empty (fresh room) and we have
-        // content to seed, force-set it via the editor.
-        if (state && isHost && providerRef.current === provider) {
-          const fragment = ydoc.getXmlFragment('default');
-          if (fragment.length === 0 && collabInitialContent.current) {
-            console.log('[Collab] Yjs doc empty after sync — seeding from initial content');
-            const ed = collabEditorRef.current;
-            if (ed && !ed.isDestroyed) {
-              ed.commands.setContent(collabInitialContent.current);
-            }
-          }
-        }
-      },
-      onAuthenticationFailed: ({ reason }) => {
-        handleCollabRefusal(reason, 'authentication');
-      },
-      onAwarenessUpdate: ({ states }) => {
-        // Ignore events from a stale provider after doc switch
-        if (providerRef.current !== provider) return;
-
-        const users = [];
-        let sessionEnded = false;
-        let switchProjectId = '';
-        let switchScriptId = '';
-        let switchToken = '';
-        let switchTitle;
-        states.forEach((state) => {
-          const user = state.user ;
-          if (user?.sessionEnded) sessionEnded = true;
-          if (user?.documentSwitch) {
-            switchProjectId = user.documentSwitch.projectId;
-            switchScriptId = user.documentSwitch.scriptId;
-            switchToken = user.documentSwitch.token;
-            switchTitle = user.documentSwitch.title;
-          }
-          if (user?.name) users.push(user);
-        });
-        // Detect user join/leave for activity log
-        setCollabUsers((prev) => {
-          const prevNames = new Set(prev.map((u) => u.name));
-          const newNames = new Set(users.map((u) => u.name));
-          for (const u of users) {
-            if (!prevNames.has(u.name)) addCollabActivity(tg('editor:activity.joined', { name: u.name }));
-          }
-          for (const u of prev) {
-            if (!newNames.has(u.name)) addCollabActivity(tg('editor:activity.left', { name: u.name }));
-          }
-          return users;
-        });
-        // Only guests react to sessionEnded / documentSwitch — the host
-        // handles these itself via handleStopCollab / switchCollabDocument.
-        // Without this guard the host processes its OWN awareness broadcast,
-        // causing a second setupCollab that fights with the first.
-        if (isHost) return;
-        if (sessionEnded) {
-          handleSessionEndedRef.current();
-        }
-        if (switchProjectId && switchScriptId && switchToken) {
-          handleDocumentSwitchRef.current(switchProjectId, switchScriptId, switchToken, switchTitle);
-        }
-      },
-    });
-    ydocRef.current = ydoc;
-    providerRef.current = provider;
-
-    // Start syncing metadata (characters, notes, tags, beats) via Yjs
-    startCollabSync(ydoc, isHost, () => role === 'editor');
-    return true;
-  }, [destroyCollab]);
-
-  // Called when host broadcasts document-switch — guest auto-follows
-  const handleDocumentSwitch = useCallback(async (projectId, scriptId, sharedToken, title) => {
-    // The host's awareness keeps carrying the switch, so every awareness
-    // update repeats it. Follow each switch once.
-    if (followedSwitchTokenRef.current === sharedToken) return;
-    followedSwitchTokenRef.current = sharedToken;
-    const collabWs = collabWsUrlRef.current || getCollabWsUrl();
-    const named = title ? `“${title}”` : 'the new script';
-
-    // A dropped request should not strand the guest: try twice before giving up.
-    let session = null;
-    for (let attempt = 1; attempt <= 2 && !session; attempt++) {
-      try {
-        session = await lookupCollabSession(sharedToken, collabWs);
-      } catch (err) {
-        console.error(`[Collab] Could not follow the host to ${projectId}/${scriptId} (attempt ${attempt}):`, err);
-        if (err instanceof CollabInviteRefusedError || attempt === 2) {
-          showToast(
-            err instanceof CollabInviteRefusedError
-              ? tg('editor:toast.hostMovedInvalid', { name: named })
-              : tg('editor:toast.cannotFollowRetry', { name: named }),
-            'error',
-          );
-          return;
-        }
-        await new Promise((r) => setTimeout(r, 1500));
-      }
-    }
-    // A newer switch arrived while this one was retrying — that one wins.
-    if (!session || followedSwitchTokenRef.current !== sharedToken) return;
-
-    try {
-      const nonce = session.session_nonce || '';
-
-      // Optional, as when joining: a guest is rarely allowed to read the
-      // host's project, and following must not depend on it.
-      const { project, scriptResp } = await fetchSharedScript(projectId, scriptId, collabWs);
-
-      // Reset even when nothing loaded, so the previous document's text is
-      // never carried into the new room.
-      const content = scriptResp?.content ;
-      collabInitialContent.current = collabSeedFrom(content);
-
-      // Restore per-document template
-      useFormattingTemplateStore.getState().restoreDocumentTemplate((content )?._templateId, (content )?._templateSnapshot);
-      useEditorStore.setState({ sourceFidelity: readSourceFidelity((content )?._sourceFidelity) });
-
-      const docName = `${projectId}/${scriptId}${nonce ? `/${nonce}` : ''}`;
-      if (!await setupCollab(docName, sharedToken, collabUserName, false, collabWs, collabRole)) return;
-
-      const docTitle = scriptResp?.meta?.title || title || 'Untitled';
-      setCurrentProject(project || { id: projectId, name: 'Collaboration' });
-      setCurrentScriptId(scriptId);
-      setDocumentTitle(docTitle);
-      setEditorKey((k) => k + 1);
-      showToast(tg('editor:toast.hostSwitched', { title: docTitle }), 'info');
-    } catch (err) {
-      console.error('[Collab] Could not open the document the host switched to:', err);
-      showToast(tg('editor:toast.cannotFollow', { name: named }), 'error');
-    }
-  }, [setupCollab, collabUserName, collabRole, setCurrentProject, setCurrentScriptId, setDocumentTitle]);
-
-  handleDocumentSwitchRef.current = handleDocumentSwitch;
-
-  // Force editor recreation when collab mode toggles
-  const [editorKey, setEditorKey] = useState(0);
 
   const editorMainRef = useRef(null);
   // The same element as state, for the memoised panels that scroll it. Read
@@ -1386,7 +844,6 @@ const ScreenplayEditor = () => {
     return () => clearTimeout(timer);
   }, [foldState.foldable, foldState.fold, foldState.size, foldState.viewportWidth, foldOpen, phoneView, pageLayout.pageWidth, setZoomLevel]);
 
-  const [collabLoading, setCollabLoading] = useState(Boolean(urlCollabToken));
 
   // Where the editor starts, for the laptop posture's height above the crease.
   // Measured in the same task the posture classes change, before the reading
@@ -1421,7 +878,7 @@ const ScreenplayEditor = () => {
       geometry.disconnect();
       window.removeEventListener(FOLD_CHANGE_EVENT, measure);
     };
-  }, [foldState.foldable, collabLoading]);
+  }, [foldState.foldable]);
 
   // Foldable panel/toolbar changes must never refit an ordinary user's page.
   useEffect(() => {
@@ -1445,320 +902,9 @@ const ScreenplayEditor = () => {
     };
   }, [foldState, foldOpen, foldNavigatorDocked, foldRightColumnVisible, companionDocked, companionPlacement, foldToolbarMode, navWidth, pageLayout.pageWidth, setZoomLevel, phoneView]);
 
-  // ── Handle /collab/:token route — resolve token to project/script, then enter collab mode ──
-  const collabInitDone = useRef(false);
-  const collabInitialContent = useRef(null);
-  useEffect(() => {
-    if (!urlCollabToken || collabInitDone.current) return;
-    collabInitDone.current = true;
-    (async () => {
-      try {
-        // Try collab server first (validates against all configured backends),
-        // then fall back to local backend
-        let session = null;
-        const collabHttpUrl = getCollabWsUrl().replace(/^ws/, 'http');
-        try {
-          const res = await platformFetch(`${collabHttpUrl}/api/collab/session/${urlCollabToken}`);
-          if (res.ok) session = await res.json();
-        } catch { /* collab server unreachable */ }
-        if (!session) {
-          session = await api.validateCollabSession(urlCollabToken);
-        }
-
-        // Load script content FIRST so the editor can seed the Yjs doc.
-        const { project, scriptResp } = await fetchSharedScript(session.project_id, session.script_id);
-
-        // Seed the Yjs doc if content was loaded; otherwise Yjs will sync from host
-        if (scriptResp) {
-          const seed = collabSeedFrom(scriptResp.content);
-          if (seed) collabInitialContent.current = seed;
-        }
-
-        // Setup provider synchronously before triggering editor rebuild
-        // Include session_nonce so guest joins the exact same Yjs room as the host
-        const nonce = session.session_nonce || '';
-        const docName = `${session.project_id}/${session.script_id}${nonce ? `/${nonce}` : ''}`;
-        if (!await setupCollab(docName, urlCollabToken, session.collaborator_name, false, undefined, collabRoleOf(session.role))) {
-          setCollabLoading(false);
-          return;
-        }
-
-        setCollabUserName(session.collaborator_name);
-        setCollabRole(collabRoleOf(session.role));
-        setCollabMode(true);
-        setEditorKey((k) => k + 1);
-
-        setCurrentProject(project || { id: session.project_id, name: 'Collaboration' });
-        setCurrentScriptId(session.script_id);
-        setDocumentTitle(scriptResp?.meta?.title || 'Untitled');
-        setCollabLoading(false);
-
-        if (session.role === 'suggester') {
-          showToast(tg('editor:toast.connectedSuggester'), 'info');
-        }
-        if (session.role === 'viewer') {
-          showToast(tg('editor:toast.connectedViewer'), 'info');
-        }
-      } catch (err) {
-        showToast(tg('editor:toast.invalidLink'), 'error');
-        setCollabLoading(false);
-        // replace: pushing here left the bad link one Back press away, and
-        // returning to it just failed and pushed again.
-        navigate('/', { replace: true });
-      }
-    })();
-  }, [urlCollabToken, navigate, setCurrentProject, setCurrentScriptId, setDocumentTitle, setupCollab]);
-
-  // handleStartCollab is defined after the editor — see below useEditor
-
-  const handleStopCollab = useCallback(async () => {
-    const isHost = isCollabHost;
-
-    // Host: save the latest editor content before tearing down collab so it's not lost
-    const ed = collabEditorRef.current;
-    if (isHost && ed && !ed.isDestroyed && currentProject && currentScriptId) {
-      const doc = ed.getJSON();
-      const store = useEditorStore.getState();
-      const content = {
-        ...doc,
-        _notes: store.notes,
-        _generalNotes: store.generalNotes,
-        _tags: store.tags,
-        _tagCategories: store.tagCategories,
-        _characterProfiles: store.characterProfiles,
-        _characterRelationships: store.characterRelationships,
-      };
-      try {
-        await scriptApi.saveScript(currentProject.id, currentScriptId, { content });
-      } catch { /* best-effort — auto-save will catch up */ }
-    }
-
-    if (isHost && currentProject && currentScriptId) {
-      // Host: broadcast session-ended to all connected guests via awareness
-      if (providerRef.current) {
-        providerRef.current.setAwarenessField('user', {
-          name: collabUserName,
-          color: collabColor,
-          sessionEnded: true,
-        });
-        // Brief delay to allow awareness to propagate before destroying
-        await new Promise((r) => setTimeout(r, 300));
-      }
-      // Every document this session visited, the current one included.
-      const docs = [...collabSessionDocsRef.current];
-      const currentDocName = collabDocNameRef.current || `${currentProject.id}/${currentScriptId}`;
-      if (!docs.some((d) => d.docName === currentDocName)) {
-        docs.push({ projectId: currentProject.id, scriptId: currentScriptId, docName: currentDocName });
-      }
-      collabSessionDocsRef.current = [];
-
-      // Host: revoke all invitation links
-      const scripts = new Map(docs.map((d) => [`${d.projectId}/${d.scriptId}`, d]));
-      for (const d of scripts.values()) {
-        try {
-          await api.revokeAllCollabSessions(d.projectId, d.scriptId);
-        } catch (err) {
-          console.warn(`[Collab] Could not revoke invites for ${d.projectId}/${d.scriptId}:`, err);
-        }
-      }
-
-      // Host: kick all remaining connections on the collab server.
-      // Use the actual room name (includes nonce) so closeConnections matches.
-      for (const d of docs) {
-        try {
-          await collabAuthApi.closeDocument(d.docName);
-        } catch (err) {
-          console.warn(`[Collab] Could not close ${d.docName}:`, err);
-        }
-      }
-    }
-
-    destroyCollab();
-    setCollabMode(false);
-    setIsCollabHost(false);
-    setCollabRole('editor');
-
-    if (isHost && currentProject && currentScriptId) {
-      // Navigate to the project URL so the content-loading effect reloads the
-      // saved file. replace: the collab route it came from is finished.
-      navigate(`/project/${currentProject.id}/edit/${currentScriptId}`, { replace: true });
-      showToast(tg('editor:toast.sessionEnded'), 'success');
-    } else if (isHost) {
-      setEditorKey((k) => k + 1);
-      showToast(tg('editor:toast.sessionEnded'), 'success');
-    } else {
-      // Clear project context so sample content can't overwrite the real file
-      setCurrentProject(null);
-      setCurrentScriptId(null);
-      setDocumentTitle('Untitled Screenplay');
-      setEditorKey((k) => k + 1);
-      navigate('/', { replace: true });
-    }
-  }, [destroyCollab, collabUserName, collabColor, currentProject, currentScriptId, navigate, setCurrentProject, setCurrentScriptId, setDocumentTitle]);
-
-  // Host switches to a different document while collab is active
-  const switchCollabDocument = useCallback(async (newProjectId, newScriptId) => {
-    if (!providerRef.current) return;
-
-    // 1. Load the new script before telling anyone: its title travels with
-    //    the switch (guests usually cannot read the host's project), and a
-    //    failure here leaves everybody in the current document together.
-    let project;
-    let scriptResp;
-    try {
-      project = await projectApi.getProject(newProjectId);
-      scriptResp = await scriptApi.getScript(newProjectId, newScriptId);
-    } catch (err) {
-      console.error('[Collab] Could not load the document to switch to:', err);
-      showToast(tg('editor:toast.switchDocFailed'), 'error');
-      return;
-    }
-
-    // 2. Create a shared invite token for the new document so guests can follow
-    let sharedToken;
-    let sharedNonce;
-    const sessionHours = collabHoursLeft(collabSessionExpiresAtRef.current);
-    try {
-      const invite = await api.createCollabInvite(newProjectId, newScriptId, 'Guest', 'editor', sessionHours);
-      sharedToken = invite.token;
-      sharedNonce = invite.session_nonce || '';
-    } catch {
-      showToast(tg('editor:toast.inviteNewDocFailed'), 'error');
-      return;
-    }
-
-    // 3. Broadcast document-switch to all guests via awareness
-    // (Old invites are NOT revoked here — a guest still on the old document
-    //  would lose it mid-sentence. Ending the session revokes them all; see
-    //  collabSessionDocsRef.)
-    providerRef.current?.setAwarenessField('user', {
-      name: collabUserName,
-      color: collabColor,
-      documentSwitch: { projectId: newProjectId, scriptId: newScriptId, token: sharedToken, title: scriptResp.meta.title },
-    });
-    await new Promise((r) => setTimeout(r, 400));
-
-    // 4. Reconnect host to the new document
-    try {
-      collabInitialContent.current = collabSeedFrom(scriptResp.content);
-
-      // Create host's own token for the new document, sharing the same nonce
-      let hostToken;
-      try {
-        const hostInvite = await api.createCollabInvite(newProjectId, newScriptId, collabUserName, 'editor', sessionHours, sharedNonce);
-        hostToken = hostInvite.token;
-      } catch {
-        hostToken = sharedToken;
-      }
-
-      const docName = `${newProjectId}/${newScriptId}${sharedNonce ? `/${sharedNonce}` : ''}`;
-      if (!await setupCollab(docName, hostToken, collabUserName, true)) return;
-      // Pending dictionary installs belong to the script we just left.
-      spellChecker.beginDocument();
-      collabSessionDocsRef.current.push({ projectId: newProjectId, scriptId: newScriptId, docName });
-
-      setCurrentProject(project);
-      setCurrentScriptId(newScriptId);
-      setDocumentTitle(scriptResp.meta.title);
-      setEditorKey((k) => k + 1);
-    } catch (err) {
-      console.error('[Collab] Could not switch the collab document:', err);
-      showToast(tg('editor:toast.switchDocFailed'), 'error');
-    }
-  }, [collabColor, currentProject, currentScriptId, setupCollab, setCurrentProject, setCurrentScriptId, setDocumentTitle]);
-
-  // Join a collab session via pasted link/token (works from app without browser)
-  const handleJoinCollab = useCallback(async (session, token, collabServerUrl) => {
-    try {
-      // Determine the collab server to use: prefer URL extracted from invite link,
-      // fall back to local setting.
-      const collabWs = collabServerUrl || getCollabWsUrl();
-
-      // Connect to the collab WebSocket immediately — Yjs will sync content from the host.
-      // Do NOT wait for backend content loading (which may hang on unreachable ports).
-      const nonce = session.session_nonce || '';
-      const docName = `${session.project_id}/${session.script_id}${nonce ? `/${nonce}` : ''}`;
-      if (!await setupCollab(docName, token, session.collaborator_name, false, collabWs, collabRoleOf(session.role))) return;
-
-      setCollabUserName(session.collaborator_name);
-      setCollabRole(collabRoleOf(session.role));
-      setCollabMode(true);
-      setJoinCollabOpen(false);
-      setEditorKey((k) => k + 1);
-
-      // Set a placeholder project — Yjs will sync the actual content from the host
-      setCurrentProject({ id: session.project_id, name: 'Collaboration' } );
-      setCurrentScriptId(session.script_id);
-      setDocumentTitle('Untitled');
-
-      if (session.role === 'viewer') {
-        showToast(tg('editor:toast.connectedViewer'), 'info');
-      } else if (session.role === 'suggester') {
-        showToast(tg('editor:toast.joinedSuggest', { name: session.collaborator_name }), 'success');
-      } else {
-        showToast(tg('editor:toast.joinedCollab', { name: session.collaborator_name }), 'success');
-      }
-
-      // Try to load project metadata in the background (non-blocking).
-      // This fills in the title and project name if reachable, but is not required.
-      try {
-        const pRes = await platformFetch(`${getApiBase()}/projects/${session.project_id}`);
-        if (pRes.ok) {
-          const project = await pRes.json();
-          setCurrentProject(project );
-          const sRes = await platformFetch(`${getApiBase()}/projects/${session.project_id}/scripts/${session.script_id}`);
-          if (sRes.ok) {
-            const scriptResp = await sRes.json();
-            setDocumentTitle(scriptResp?.meta?.title || 'Untitled');
-          }
-        }
-      } catch {
-        // Backend unreachable — fine, Yjs handles content sync
-      }
-    } catch (err) {
-      console.error('[Collab] handleJoinCollab failed:', err);
-      showToast(tg('editor:toast.joinFailed', { error: err instanceof Error ? err.message : String(err) }), 'error');
-    }
-  }, [setupCollab, setCurrentProject, setCurrentScriptId, setDocumentTitle]);
-
-  // Register collab teardown so performLogout can end the session before clearing auth.
-  // Uses a fast path: destroy locally first, then fire-and-forget server cleanup.
-  useEffect(() => {
-    setLogoutCollabTeardown(async () => {
-      if (!collabMode) return;
-      signingOutRef.current = true;
-
-      // Immediately disconnect — no awareness delay needed during signout
-      const docName = collabDocNameRef.current;
-      const projectId = currentProject?.id;
-      const scriptId = currentScriptId;
-
-      destroyCollab();
-      setCollabMode(false);
-      setIsCollabHost(false);
-      setCollabRole('editor');
-
-      // Fire-and-forget server cleanup (don't block signout)
-      if (isCollabHost && projectId && scriptId) {
-        // Revoke first: once the invites are gone the room closes even if
-        // the sign-in has already been cleared.
-        void api.revokeAllCollabSessions(projectId, scriptId)
-          .catch((err) => console.warn('[Collab] Could not revoke invites during sign-out:', err))
-          .then(() => (docName ? collabAuthApi.closeDocument(docName) : undefined))
-          .catch((err) => console.warn('[Collab] Could not close the room during sign-out:', err));
-      }
-    });
-    return () => { setLogoutCollabTeardown(null); };
-  }, [collabMode, isCollabHost, currentProject, currentScriptId, destroyCollab]);
-
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => { destroyCollab(); };
-  }, [destroyCollab]);
-
   // Welcome dialog — show on first visit
   const [showWelcome, setShowWelcome] = useState(() => {
-    return !localStorage.getItem('opendraft:welcomed') && !urlScriptId && !urlCollabToken;
+    return !localStorage.getItem('opendraft:welcomed') && !urlScriptId;
   });
 
   // ── Drag-and-drop file import state ──
@@ -2320,37 +1466,11 @@ const ScreenplayEditor = () => {
     return `${selectors.join(',\n')} {\n  background-color: transparent !important;\n  border-bottom: 1px dashed rgba(128, 128, 128, 0.6) !important;\n}`;
   }, [notesForHighlight]);
 
-  // Notes sign what is written here with the session name, and offer whoever
-  // is connected for assigning and @mentions.
-  useEffect(() => {
-    useEditorStore.getState().setCollabIdentity(
-      collabMode ? collabUserName : null,
-      collabMode ? collabUsers.map((u) => u.name) : [],
-    );
-  }, [collabMode, collabUserName, collabUsers]);
-
-  // Build collaboration extensions when in collab mode
-  const collabExtensions = useMemo(() => {
-    if (!collabMode || !ydocRef.current || !providerRef.current) {
-      return [];
-    }
-    return [
-      Collaboration.configure({
-        document: ydocRef.current,
-      }),
-      CollaborationCursor.configure({
-        provider: providerRef.current,
-        user: { name: collabUserName, color: collabColor },
-      }),
-    ];
-  }, [collabMode, collabUserName, collabColor, editorKey]);
-
   const editor = useEditor({
     extensions: [
       ...baseScreenplayExtensions, Dropcursor, Gapcursor,
       ...screenplayFormattingExtensions,
-      // Use History in normal mode, Collaboration in collab mode
-      ...(collabMode ? collabExtensions : [History.configure({ newGroupDelay: 150 })]),
+      History.configure({ newGroupDelay: 150 }),
       screenplayAlignment,
       Placeholder.configure({
         placeholder: ({ node }) => {
@@ -2411,10 +1531,7 @@ const ScreenplayEditor = () => {
             : null;
         },
       }),
-      Alternates.configure({
-        isCollaborating: () => alternatesCollabRef.current,
-        onBlocked: () => showToast(tg('editor:toast.alternatesBlockedLive'), 'info'),
-      }),
+      Alternates,
       // While suggesting, edits become suggestions (editor/suggestions).
       Suggestions.configure({
         suggester: () => (useSuggestModeStore.getState().suggesting ? suggestionAuthor() : null),
@@ -2433,14 +1550,11 @@ const ScreenplayEditor = () => {
       Grammar,
       ...pluginRegistry.getEditorExtensions(),
     ],
-    // In collab mode, pass fetched content so TipTap seeds the Yjs doc on first connect.
-    // For normal editing from URL, content is loaded later via useEffect.
-    content: collabMode
-      ? (collabInitialContent.current || { type: 'doc', content: [{ type: 'action', content: [] }] })
-      : rejectedCollabDocRef.current || ((urlScriptId || urlCommitHash) ? undefined : { type: 'doc', content: [{ type: 'action', content: [] }] }),
-    editable: !isHistoryMode && !(collabMode && collabRole === 'viewer'),
+    // Library documents are loaded by the effect for the current route.
+    content: urlScriptId || urlCommitHash ? undefined : { type: 'doc', content: [{ type: 'action', content: [] }] },
+    editable: !isHistoryMode,
     editorProps: {
-      attributes: { class: `screenplay-content${isHistoryMode ? ' history-readonly' : ''}`, spellcheck: 'false', role: 'textbox', 'aria-multiline': 'true', 'aria-readonly': String(isHistoryMode || (collabMode && collabRole === 'viewer')), 'aria-label': tl('common:accessibility.screenplayEditor') },
+      attributes: { class: `screenplay-content${isHistoryMode ? ' history-readonly' : ''}`, spellcheck: 'false', role: 'textbox', 'aria-multiline': 'true', 'aria-readonly': String(isHistoryMode), 'aria-label': tl('common:accessibility.screenplayEditor') },
       // A script note paints itself with an inline background, and the pasted
       // highlight rule matches any element carrying one — so pasting a noted
       // passage back used to lay a second highlight over it. See
@@ -2451,9 +1565,6 @@ const ScreenplayEditor = () => {
     // useEditorTransactions. Re-rendering this whole screen per transaction
     // made every keystroke cost a full menu bar and toolbar render (#229).
     shouldRerenderOnTransaction: false,
-    onCreate: () => {
-      if (!collabMode) rejectedCollabDocRef.current = null;
-    },
     onTransaction: ({ editor: ed, transaction }) => {
       // Pagination, spellcheck/grammar decorations and remote steps dispatch
       // transactions that cannot change the element under the caret. Only a
@@ -2464,7 +1575,7 @@ const ScreenplayEditor = () => {
       const type = resolveActiveElement(ed);
       if (type && type !== useEditorStore.getState().activeElement) setActiveElement(type);
     },
-  }, [editorKey]);
+  }, []);
 
   useEffect(() => {
     if (!editor) return;
@@ -2474,8 +1585,6 @@ const ScreenplayEditor = () => {
     }
   }, [editor, isTouch, phoneView]);
 
-  // Keep editor ref updated for onSynced callback
-  collabEditorRef.current = editor;
   // Tell plugins which editor is open: the first one starts their init, and the
   // context init receives keeps reading the current one. A history view is
   // read-only and shows no plugin UI, so it is not reported.
@@ -2621,46 +1730,6 @@ const ScreenplayEditor = () => {
   // Writing goals: count words written, run sprints (Tools → Writing Goals & Sprints).
   useWritingTracker(editor, currentScriptId || 'unsaved', !isHistoryMode);
   const writingGoalsOpen = useWritingGoalsStore((s) => s.dialogOpen);
-
-  // ── Owner starts collaboration — save current content, create own token, switch to collab mode ──
-  const handleStartCollab = useCallback(async (guestSession) => {
-    if (!editor || !currentProject || !currentScriptId) return;
-
-    // Save current editor content so it can seed the Yjs doc
-    const doc = editor.getJSON();
-    const { _notes, _generalNotes: _gn3, _tags, _tagCategories, _characterProfiles, _characterRelationships, _templateId: _tpl3, _pageLayout: _pl3, ...pmDoc } = doc ;
-    collabInitialContent.current = pmDoc;
-
-    // The guest invite carries a session_nonce that makes the Yjs room unique
-    // per collab session, so stale state from previous sessions is never loaded.
-    const nonce = guestSession.session_nonce || '';
-
-    // Create a separate session token for the owner, sharing the same nonce
-    collabSessionExpiresAtRef.current = guestSession.expires_at;
-    let ownerToken;
-    try {
-      const ownerSession = await api.createCollabInvite(
-        currentProject.id, currentScriptId, 'Host', 'editor',
-        collabHoursLeft(guestSession.expires_at), nonce,
-      );
-      ownerToken = ownerSession.token;
-    } catch {
-      ownerToken = guestSession.token;
-    }
-
-    // Include the nonce in the room name so each session gets a fresh Yjs document
-    const docName = `${currentProject.id}/${currentScriptId}/${nonce}`;
-    // Use the logged-in user's display name so remote users see the real name
-    const hostDisplayName = useSettingsStore.getState().collabAuth.user?.displayName || 'Host';
-    if (!await setupCollab(docName, ownerToken, hostDisplayName, true)) return;
-    collabSessionDocsRef.current = [{ projectId: currentProject.id, scriptId: currentScriptId, docName }];
-
-    setCollabUserName(hostDisplayName);
-    setIsCollabHost(true);
-    setCollabMode(true);
-    // Keep ShareDialog open so the host can immediately copy the invite link
-    setEditorKey((k) => k + 1);
-  }, [editor, currentProject, currentScriptId, setupCollab]);
 
   // --- Image insertion: upload to the project's assets, then insert a node that
   // references the asset (keeps the document small). Falls back to an inline data
@@ -2835,7 +1904,7 @@ const ScreenplayEditor = () => {
         totalPages={hfTotalPrinted}
         docTitle={hfDocTitle}
         revisionColor={hfRevColor}
-        editable={!isHistoryMode && collabRole !== 'viewer'}
+        editable={!isHistoryMode}
         editing={editingBand?.kind === kind && editingBand.page === printedPage}
         onStartEdit={() => setEditingBand({ kind, page: printedPage })}
         onCommit={(next) => commitBand(kind, next)}
@@ -2852,7 +1921,7 @@ const ScreenplayEditor = () => {
     ),
     [
       headerFooter.headerContent, headerFooter.footerContent, hfTotalPrinted,
-      hfDocTitle, hfRevColor, isHistoryMode, collabRole, editingBand,
+      hfDocTitle, hfRevColor, isHistoryMode, editingBand,
       commitBand, openHeaderFooterSettings,
       pageLayout.headerMargin, pageLayout.footerMargin,
     ],
@@ -3228,9 +2297,7 @@ const ScreenplayEditor = () => {
   );
 
   // --- Auto-save to the library on a timer if a project/script is active ---
-  // Skip for collab guests — they don't own the document and the project may
-  // not exist on their local backend. The writer can switch it off or change
-  // the interval in Settings → Saving (issue #135).
+  // The writer can switch it off or change the interval in Settings → Saving.
   // A script saved to a file on disk (issue #135) follows this setting too —
   // see autoSaveAppliesToOpenDocument.
   const autoSaveLibrary = useSettingsStore((s) => s.autoSaveLibrary);
@@ -3268,13 +2335,7 @@ const ScreenplayEditor = () => {
     // change, or offered as "unsaved changes" to whoever uses the app next.
     clearSessionDoc();
     clearRecoverySnapshot();
-    if (collabMode) {
-      // This editor is still bound to the collaboration document the
-      // teardown just destroyed, and setContent on it does not take: the
-      // script stayed on screen after signing out. Mount a fresh one, as
-      // ending a session does. Collab mode is already off, so it starts blank.
-      setEditorKey((k) => k + 1);
-    } else if (editor && !editor.isDestroyed) {
+    if (editor && !editor.isDestroyed) {
       clearTrackChanges();
       editor.commands.setContent(
         { type: 'doc', content: [{ type: 'sceneHeading', content: [] }] },
@@ -3337,28 +2398,16 @@ const ScreenplayEditor = () => {
         resetToBlankDocumentRef.current();
       } finally {
         scriptSwitchingRef.current = false;
-        // Not cleared here when the URL still names a script: navigate() lands
-        // as a transition, so the render for the reset above still sees the old
-        // route params, and the URL loader re-fetched the script into the blank
-        // editor. The effect below clears it once the params have caught up.
-        if (!urlScriptId) signingOutRef.current = false;
       }
     });
     return () => { setLogoutEditorReset(null); };
-  }, [editor, collabMode, currentProject, currentScriptId, isCloudScript, buildSaveContent, setCurrentProject, setCurrentScriptId, navigate, urlScriptId]);
+  }, [editor, currentProject, currentScriptId, isCloudScript, buildSaveContent, setCurrentProject, setCurrentScriptId, navigate, urlScriptId]);
 
-  // Sign-out is finished once the route has moved off the script it started
-  // on — to "/" normally, or to whatever the writer opens next if the reset
-  // could not navigate. The render still on the old params does not run this.
-  useEffect(() => {
-    signingOutRef.current = false;
-  }, [urlScriptId]);
   // Guard: suppress auto-save while switching scripts.  During the switch the
   // store metadata is cleared (0 relationships, 0 profiles, etc.) but the
   // auto-save closure still holds the OLD project/script IDs.  Without this
   // guard the auto-save would overwrite the old script with empty metadata.
   const scriptSwitchingRef = useRef(false);
-  const isCollabGuest = collabMode && !isCollabHost;
 
   // Subscribed (not getState) so a rename is reflected in the next snapshot's
   // filename without waiting for an unrelated re-render.
@@ -3375,7 +2424,6 @@ const ScreenplayEditor = () => {
     scriptId: currentScriptId,
     projectTitle: currentProject?.name,
     scriptSwitchingRef,
-    isCollabGuest,
     isHistoryMode,
   });
 
@@ -3582,14 +2630,13 @@ const ScreenplayEditor = () => {
     editor,
     lastSavedJsonRef,
     scriptSwitchingRef,
-    isCollabGuest,
     isHistoryMode,
     isPaused: recoveryPromptOpen || recoveryPending,
     hasEdits: () => (editor ? hasEditsSinceLoad(editor) : false),
   });
 
   useEffect(() => {
-    if (!editor || !currentProject || !currentScriptId || isCollabGuest || !autoSaveLibrary) return;
+    if (!editor || !currentProject || !currentScriptId || !autoSaveLibrary) return;
     const { setSaveStatus } = useEditorStore.getState();
     const timer = setInterval(() => {
       if (scriptSwitchingRef.current || libraryAutoSave.current) return;
@@ -3603,10 +2650,6 @@ const ScreenplayEditor = () => {
       }
       const json = JSON.stringify(content);
       if (json !== lastSavedJsonRef.current) {
-        if (isMovingToLive(currentProject.id, currentScriptId)) {
-          setSaveStatus('error', tg('projects:view.liveSavePaused'));
-          return;
-        }
         setSaveStatus('saving');
         libraryAutoSave.current = scriptApi.saveScript(currentProject.id, currentScriptId, { content }).then(() => {
           const active = useProjectStore.getState();
@@ -3616,14 +2659,6 @@ const ScreenplayEditor = () => {
           const latest = buildSaveContent();
           setSaveStatus(latest && JSON.stringify(latest) === json ? 'saved' : 'unsaved');
         }).catch((err) => {
-          if (isScriptLiveError(err)) {
-            // Shared since it was opened: keep these edits as a copy, then
-            // continue in the live session.
-            setSaveStatus('saving');
-            void moveToLiveSession(currentProject.id, currentScriptId, useEditorStore.getState().documentTitle, content, navigate)
-              .then((moved) => { if (!moved) setSaveStatus('error', errorText(err)); });
-            return;
-          }
           console.error('Auto-save failed:', err);
           const msg = err instanceof Error ? err.message : String(err);
           setSaveStatus('error', msg);
@@ -3637,7 +2672,7 @@ const ScreenplayEditor = () => {
       }
     }, autoSaveIntervalSeconds * 1000);
     return () => clearInterval(timer);
-  }, [editor, currentProject, currentScriptId, buildSaveContent, isCollabGuest, autoSaveLibrary, autoSaveIntervalSeconds]);
+  }, [editor, currentProject, currentScriptId, buildSaveContent, autoSaveLibrary, autoSaveIntervalSeconds]);
 
   // Let the scratch sweeper see the document on screen, so it never mistakes a
   // picture in the open screenplay for an orphan.
@@ -3656,7 +2691,7 @@ const ScreenplayEditor = () => {
   // rather than repeated on every open.
   const migratedImagesForRef = useRef(null);
   useEffect(() => {
-    if (!editor || !currentProject || !currentScriptId || isCollabGuest || isHistoryMode) return;
+    if (!editor || !currentProject || !currentScriptId || isHistoryMode) return;
     const key = `${currentProject.id}:${currentScriptId}`;
     if (migratedImagesForRef.current === key) return;
 
@@ -3675,7 +2710,7 @@ const ScreenplayEditor = () => {
       );
     }, 2000);
     return () => clearTimeout(timer);
-  }, [editor, currentProject, currentScriptId, isCollabGuest, isHistoryMode]);
+  }, [editor, currentProject, currentScriptId, isHistoryMode]);
 
   // --- Track unsaved changes for status bar ---
   // A file opened in place needs this as much as a library script: it is what
@@ -3684,7 +2719,7 @@ const ScreenplayEditor = () => {
   // unsaved and closing the window dropped them without asking.
   const hasSaveTarget = Boolean((currentProject && currentScriptId) || documentOriginPath);
   useEffect(() => {
-    if (!editor || !hasSaveTarget || isCollabGuest) return;
+    if (!editor || !hasSaveTarget) return;
     const markUnsaved = () => {
       const { saveStatus } = useEditorStore.getState();
       // Only mark unsaved if we're in idle or saved state (not during saving or error)
@@ -3694,7 +2729,7 @@ const ScreenplayEditor = () => {
     };
     editor.on('update', markUnsaved);
     return () => { editor.off('update', markUnsaved); };
-  }, [editor, hasSaveTarget, isCollabGuest]);
+  }, [editor, hasSaveTarget]);
 
   // --- Keep a linked script and its file on disk in agreement (issue #135) ---
   // The link belongs to one script; opening anything else drops it.
@@ -3711,7 +2746,7 @@ const ScreenplayEditor = () => {
   // editor's copy over the one the writer is choosing between.
   const linkCheckRunningRef = useRef(false);
   const recheckLinkedFile = useCallback(async () => {
-    if (!editor || !currentProject || !currentScriptId || !scriptIsLinked || isCollabGuest || collabMode) return;
+    if (!editor || !currentProject || !currentScriptId || !scriptIsLinked) return;
     if (linkCheckRunningRef.current || scriptSwitchingRef.current) return;
     linkCheckRunningRef.current = true;
     const pid = currentProject.id;
@@ -3769,7 +2804,7 @@ const ScreenplayEditor = () => {
       if (urlProjectId === pid && urlScriptId === sid) useProjectStore.getState().triggerScriptReload();
       else navigate(`/project/${pid}/edit/${sid}`, { replace: true });
     }
-  }, [editor, currentProject, currentScriptId, scriptIsLinked, isCollabGuest, collabMode, buildSaveContent, urlProjectId, urlScriptId, navigate]);
+  }, [editor, currentProject, currentScriptId, scriptIsLinked, buildSaveContent, urlProjectId, urlScriptId, navigate]);
 
   useEffect(() => {
     if (!scriptIsLinked || !currentScriptId) return;
@@ -3797,7 +2832,7 @@ const ScreenplayEditor = () => {
   // With auto-save off — or for a file opened in place, whose own auto-save
   // runs from the menu bar — it only marks the document unsaved.
   useEffect(() => {
-    if (!editor || !hasSaveTarget || isCollabGuest || isHistoryMode) return;
+    if (!editor || !hasSaveTarget || isHistoryMode) return;
     const pid = currentProject?.id ?? null;
     const sid = currentScriptId;
     const saveToLibrary = Boolean(pid && sid) && autoSaveLibrary;
@@ -3823,22 +2858,12 @@ const ScreenplayEditor = () => {
         }
         const json = JSON.stringify(content);
         if (json !== lastSavedJsonRef.current) {
-          if (isMovingToLive(pid, sid)) {
-            useEditorStore.getState().setSaveStatus('error', tg('projects:view.liveSavePaused'));
-            return;
-          }
           lastSavedJsonRef.current = json;
           lastSavedNonEmptyRef.current = docHasAnyText(content);
           useEditorStore.getState().setSaveStatus('saving');
           scriptApi.saveScript(pid, sid, { content }).then(() => {
             useEditorStore.getState().setSaveStatus('saved');
           }).catch((err) => {
-            if (isScriptLiveError(err)) {
-              useEditorStore.getState().setSaveStatus('saving');
-              void moveToLiveSession(pid, sid, useEditorStore.getState().documentTitle, content, navigate)
-                .then((moved) => { if (!moved) useEditorStore.getState().setSaveStatus('error', errorText(err)); });
-              return;
-            }
             console.error('Metadata save failed:', err);
             const msg = err instanceof Error ? err.message : String(err);
             useEditorStore.getState().setSaveStatus('error', msg);
@@ -3874,25 +2899,25 @@ const ScreenplayEditor = () => {
     });
 
     return () => { unsub(); unsubTemplate(); unsubLanguages(); unsubPluginData(); if (timer) clearTimeout(timer); };
-  }, [editor, hasSaveTarget, currentProject, currentScriptId, buildSaveContent, isCollabGuest, isHistoryMode, autoSaveLibrary]);
+  }, [editor, hasSaveTarget, currentProject, currentScriptId, buildSaveContent, isHistoryMode, autoSaveLibrary]);
 
   // A never-saved blank still needs to advertise its language choice as unsaved.
   // Documents with a save target use the normal metadata debounce above.
   useEffect(() => {
-    if (!editor || hasSaveTarget || isCollabGuest || isHistoryMode) return;
+    if (!editor || hasSaveTarget || isHistoryMode) return;
     return onScriptLanguagesChange(() => {
       if (scriptSwitchingRef.current) return;
       const { saveStatus, setSaveStatus } = useEditorStore.getState();
       if (saveStatus === 'idle' || saveStatus === 'saved') setSaveStatus('unsaved');
     });
-  }, [editor, hasSaveTarget, isCollabGuest, isHistoryMode]);
+  }, [editor, hasSaveTarget, isHistoryMode]);
 
   // --- Persist project dictionary words when they change ---
   // Words live on the Project entity (shared by every script in the project).
   // Subscribe to spell-checker changes and write the new list back to the
-  // project via projectApi, debounced. Skipped for collab guests.
+  // project via projectApi, debounced.
   useEffect(() => {
-    if (!currentProject || isCollabGuest) return;
+    if (!currentProject) return;
     const pid = currentProject.id;
     let timer = null;
     // Baseline: whatever the project currently believes its words are.
@@ -3919,7 +2944,7 @@ const ScreenplayEditor = () => {
       }, 800);
     });
     return () => { unsub(); if (timer) clearTimeout(timer); };
-  }, [currentProject, isCollabGuest, setCurrentProject]);
+  }, [currentProject, setCurrentProject]);
 
   // --- Save on page unload (refresh / close) ---
   // Two strategies depending on platform:
@@ -3937,7 +2962,7 @@ const ScreenplayEditor = () => {
   // editor may already be destroyed at that point, and editor.getJSON()
   // would return an empty doc, overwriting the saved file with blank content.
   useEffect(() => {
-    if (!editor || !currentProject || !currentScriptId || isCollabGuest) return;
+    if (!editor || !currentProject || !currentScriptId) return;
     const pid = currentProject.id;
     const sid = currentScriptId;
 
@@ -4058,7 +3083,7 @@ const ScreenplayEditor = () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
       unregisterFlush();
     };
-  }, [editor, currentProject, currentScriptId, buildSaveContent, isCollabGuest, autoSaveLibrary]);
+  }, [editor, currentProject, currentScriptId, buildSaveContent, autoSaveLibrary]);
 
   // --- Keep the open document across route changes ---
   // Going to Settings (or any other route) unmounts this component and destroys
@@ -4067,7 +3092,7 @@ const ScreenplayEditor = () => {
   // come back blank. TipTap schedules the destroy a tick after unmount, so the
   // document is still readable from this cleanup.
   useEffect(() => {
-    if (!editor || collabMode || isHistoryMode) return;
+    if (!editor || isHistoryMode) return;
     return () => {
       if (editor.isDestroyed) return;
       try {
@@ -4084,7 +3109,7 @@ const ScreenplayEditor = () => {
         console.warn('Could not stash the open document:', err);
       }
     };
-  }, [editor, collabMode, isHistoryMode, currentProject, currentScriptId]);
+  }, [editor, isHistoryMode, currentProject, currentScriptId]);
 
   // Put it back on the way in. Skipped when the URL carries script ids — that
   // load path owns the content and reads the saved version, which is newer than
@@ -4096,7 +3121,7 @@ const ScreenplayEditor = () => {
   // script that has since been loaded from the library.
   const sessionRestoreDoneRef = useRef(false);
   useEffect(() => {
-    if (!editor || collabMode || isHistoryMode) return;
+    if (!editor || isHistoryMode) return;
     if (sessionRestoreDoneRef.current) return;
     sessionRestoreDoneRef.current = true;
     if (urlScriptId || urlCommitHash) return;
@@ -4112,7 +3137,7 @@ const ScreenplayEditor = () => {
       console.error('Could not restore the open document:', err);
       showToast(tg('editor:toast.restoreFailed'), 'error');
     }
-  }, [editor, collabMode, isHistoryMode, urlScriptId, urlCommitHash, currentProject, currentScriptId, updateScenes]);
+  }, [editor, isHistoryMode, urlScriptId, urlCommitHash, currentProject, currentScriptId, updateScenes]);
 
   // Reopen the script this window had open when the app last ran.
   //
@@ -4128,7 +3153,7 @@ const ScreenplayEditor = () => {
   // cannot re-acquire on the writer's behalf.
   const lastSessionRestoreRef = useRef(false);
   useEffect(() => {
-    if (!editor || collabMode || isHistoryMode) return;
+    if (!editor || isHistoryMode) return;
     if (lastSessionRestoreRef.current) return;
     lastSessionRestoreRef.current = true;
     if (urlScriptId || urlCommitHash || currentScriptId) return;
@@ -4144,7 +3169,7 @@ const ScreenplayEditor = () => {
     if (!last) return;
     setShowWelcome(false);
     navigate(`/project/${last.projectId}/edit/${last.scriptId}`, { replace: true });
-  }, [editor, collabMode, isHistoryMode, urlScriptId, urlCommitHash, currentScriptId, currentProject, navigate]);
+  }, [editor, isHistoryMode, urlScriptId, urlCommitHash, currentScriptId, currentProject, navigate]);
 
   // Keep that record current. Cleared for anything without a library identity,
   // so closing a script or starting a blank one does not leave the last script
@@ -4156,7 +3181,7 @@ const ScreenplayEditor = () => {
   // the app died before the load finished.
   const hasOpenedScriptRef = useRef(false);
   useEffect(() => {
-    if (collabMode || isHistoryMode) return;
+    if (isHistoryMode) return;
     if (currentProject && currentScriptId) {
       hasOpenedScriptRef.current = true;
       // On the web every script is on the server, and so is a cloud script in
@@ -4168,7 +3193,7 @@ const ScreenplayEditor = () => {
       return;
     }
     if (hasOpenedScriptRef.current) rememberLastSession(null, null);
-  }, [currentProject, currentScriptId, collabMode, isHistoryMode, isCloudScript]);
+  }, [currentProject, currentScriptId, isHistoryMode, isCloudScript]);
 
   // --- Load script from URL params ---
   // Reset the guard when the editor instance changes so we reload
@@ -4176,14 +3201,10 @@ const ScreenplayEditor = () => {
   const loadedScriptRef = useRef(null);
   const [historyVersionLabel, setHistoryVersionLabel] = useState('');
   useEffect(() => {
-    // Allow re-load for new editor instance, but NOT during collab —
-    // switchCollabDocument already handles content seeding via collabInitialContent.
-    // Resetting the guard during collab caused the normal load path to run and
-    // create duplicate setupCollab calls with different nonces.
-    if (editor && !collabMode) {
+    if (editor) {
       loadedScriptRef.current = null;
     }
-  }, [editor, collabMode]);
+  }, [editor]);
   // Reset load guard when a version is restored so the editor refetches the content
   useEffect(() => {
     if (scriptReloadKey > 0) {
@@ -4192,20 +3213,9 @@ const ScreenplayEditor = () => {
   }, [scriptReloadKey]);
   useEffect(() => {
     if (!editor || !urlProjectId || !urlScriptId) return;
-    if (signingOutRef.current) return;
     const loadKey = `${urlProjectId}/${urlScriptId}${urlCommitHash ? `@${urlCommitHash}` : ''}`;
     // Avoid reloading the same script
     if (loadedScriptRef.current === loadKey) return;
-
-    // Host switching documents during collab — redirect through switchCollabDocument
-    if (collabMode && isCollabHost && !isHistoryMode) {
-      const isNewScript = currentScriptId && currentScriptId !== urlScriptId;
-      if (isNewScript) {
-        loadedScriptRef.current = loadKey;
-        switchCollabDocument(urlProjectId, urlScriptId);
-        return;
-      }
-    }
 
     // Capture the previous load key BEFORE overwriting it. A null value here
     // means this is the first load in this mount — there is nothing to flush
@@ -4265,12 +3275,8 @@ const ScreenplayEditor = () => {
           }
         }
 
-        forgetLiveMoves();
-        // A project someone shared with you opens its scripts live only.
         if (!isHistoryMode && isSharedProjectId(urlProjectId)) {
-          if (!await openLiveScript(urlProjectId, urlScriptId, navigate, { replace: true })) {
-            navigate(`/project/${encodeURIComponent(urlProjectId)}`, { replace: true });
-          }
+          navigate(`/project/${encodeURIComponent(urlProjectId)}`, { replace: true });
           return;
         }
         const project = await projectApi.getProject(urlProjectId);
@@ -4291,18 +3297,10 @@ const ScreenplayEditor = () => {
             linkedPath ? { scriptId: urlScriptId, path: linkedPath } : null,
           );
           scriptResp = await scriptApi.getScript(urlProjectId, urlScriptId);
-          // A shared script is edited in its live session, never saved from
-          // here directly: hand over to the live-session join.
           if (opensLive(urlProjectId, scriptResp)) {
-            if (!await openLiveScript(urlProjectId, urlScriptId, navigate, { replace: true })) {
-              navigate(`/project/${encodeURIComponent(urlProjectId)}`, { replace: true });
-            }
+            navigate(`/project/${encodeURIComponent(urlProjectId)}`, { replace: true });
             return;
           }
-        }
-        if (signingOutRef.current) {
-          console.warn(`[load] ${loadKey} arrived during sign-out; not showing it`);
-          return;
         }
         const content = scriptResp.content ;
 
@@ -4519,7 +3517,7 @@ const ScreenplayEditor = () => {
         scriptSwitchingRef.current = false;
       }
     })();
-  }, [editor, urlProjectId, urlScriptId, urlCommitHash, isHistoryMode, collabMode, collabUserName, currentScriptId, switchCollabDocument, setCurrentProject, setCurrentScriptId, setDocumentTitle, updateScenes, scriptReloadKey, navigate, buildSaveContent]);
+  }, [editor, urlProjectId, urlScriptId, urlCommitHash, isHistoryMode, currentScriptId, setCurrentProject, setCurrentScriptId, setDocumentTitle, updateScenes, scriptReloadKey, navigate, buildSaveContent]);
 
   const handleCloudConflict = async (choice, merged,
     confirmed = false) => {
@@ -4957,12 +3955,6 @@ const ScreenplayEditor = () => {
       // and subsequent saves to cloudApi rather than the the project library.
       if (source === 'cloud') markCloudScript(projectId, scriptId);
 
-      // Host switching documents during collab
-      if (collabMode && isCollabHost) {
-        await switchCollabDocument(projectId, scriptId);
-        return;
-      }
-
       clearTrackChanges();
       scriptSwitchingRef.current = true;
       spellChecker.beginDocument();
@@ -5143,7 +4135,7 @@ const ScreenplayEditor = () => {
         scriptSwitchingRef.current = false;
       }
     },
-    [editor, collabMode, collabUserName, switchCollabDocument, setCurrentProject, setCurrentScriptId, setDocumentTitle, updateScenes, currentProject, currentScriptId, buildSaveContent, markCloudScript],
+    [editor, setCurrentProject, setCurrentScriptId, setDocumentTitle, updateScenes, currentProject, currentScriptId, buildSaveContent, markCloudScript],
   );
 
   /**
@@ -5771,37 +4763,7 @@ const ScreenplayEditor = () => {
   // MenuBar, Toolbar and SceneNavigator are memoised: this screen re-renders on
   // most edits, and rendering the menu bar with it made typing lag (#229).
   // Their props have to keep their identity for that to hold.
-  const openShareDialog = useCallback(async () => {
-    // Check the user is signed in, renewing an expired access token first.
-    // A session that just could not be renewed right now is still a
-    // session — say so instead of showing the sign-in form.
-    const authStatus = await ensureCollabAuthenticated();
-    if (authStatus === 'unavailable') {
-      showToast(collabAuthUnavailableMessage(), 'error');
-      return;
-    }
-    if (authStatus === 'signed-out') {
-      setCollabLoginOpen(true);
-      return;
-    }
-    setShareDialogOpen(true);
-  }, []);
-  const handleCollaborate = useCallback(async () => {
-    // Only the host can add people to a live session; a guest's invite
-    // would open a different, empty room.
-    if (collabMode && !isCollabHost) {
-      showToast(tg('editor:toast.onlyHostInvites'), 'info');
-      return;
-    }
-    if (!currentProject || !currentScriptId) {
-      showToast(tg('editor:toast.saveAsFirst'), 'info');
-      useEditorStore.getState().setSaveAsOpen(true);
-      return;
-    }
-    await openShareDialog();
-  }, [collabMode, isCollabHost, currentProject, currentScriptId, openShareDialog]);
   const handleDocumentSaved = useCallback((json) => { lastSavedJsonRef.current = json; }, []);
-  const openJoinCollab = useCallback(() => setJoinCollabOpen(true), []);
   const navStyle = useMemo(() => ({ width: effectiveNavWidth, minWidth: effectiveNavWidth }), [effectiveNavWidth]);
   // ── Workspace docks (Layout › Panels) ──
   // Each panel's open switch and how it draws in a dock. The Navigator's five
@@ -5867,18 +4829,6 @@ const ScreenplayEditor = () => {
     && renderLayout.docks.bottom.some((id) => renderLayout.groups[id]?.panels.some((p) => p !== 'table-read' && dockedPanels[p]?.open));
 
 
-  // Show loading screen while collab session is being set up
-  if (collabLoading) {
-    return (
-      <div className="app-container" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh' }}>
-        <div style={{ textAlign: 'center', color: 'var(--fd-text-secondary, #888)' }}>
-          <div style={{ fontSize: 18, marginBottom: 8 }}>{tl('collab.joining')}</div>
-          <div style={{ fontSize: 13 }}>{tl('collab.loadingDocument')}</div>
-        </div>
-      </div>
-    );
-  }
-
   const closeCompanion = () => {
     const state = useEditorStore.getState();
     if (!companion.main) state.toggleSplitScreen();
@@ -5919,85 +4869,13 @@ const ScreenplayEditor = () => {
           </button>
         </div>
       )}
-      {collabMode && (
-        <div className="collab-banner">
-          <span className={`collab-dot${collabConnectionState === 'disconnected' ? ' collab-dot-disconnected' : collabConnectionState === 'connecting' || collabConnectionState === 'connected' ? ' collab-dot-connecting' : ''}`} />
-          <span className="collab-banner-text">
-            {collabConnectionState !== 'synced'
-              ? (collabConnectionState === 'disconnected' ? tl('collab.bannerReconnecting') : tl('collab.bannerConnecting'))
-              : collabUsers.length > 0
-                ? <Trans i18nKey="collab.bannerSyncedUsers" ns="editor" count={collabUsers.length} values={{ role: collabRole === 'viewer' ? tl('collab.roleViewer') : collabRole === 'suggester' ? tl('collab.roleSuggester') : tl('collab.roleEditor'), name: collabUserName }} components={{ strong: <strong /> }} />
-                : <Trans i18nKey="collab.bannerSynced" ns="editor" values={{ role: collabRole === 'viewer' ? tl('collab.roleViewer') : collabRole === 'suggester' ? tl('collab.roleSuggester') : tl('collab.roleEditor'), name: collabUserName }} components={{ strong: <strong /> }} />}
-          </span>
-          <div className="collab-avatars">
-            {collabUsers.map((u, i) => (
-              <span
-                key={i}
-                className="collab-avatar"
-                style={{ backgroundColor: u.color, cursor: 'pointer' }}
-                title={tl('collab.jumpToCursor', { name: u.name })}
-                onClick={() => {
-                  // Find the collaboration cursor label matching this user and scroll to it
-                  const labels = document.querySelectorAll('.collaboration-cursor__label');
-                  for (const label of labels) {
-                    if (label.textContent === u.name) {
-                      const caret = label.closest('.collaboration-cursor__caret');
-                      if (caret) {
-                        caret.scrollIntoView({ behavior: 'auto', block: 'center' });
-                      }
-                      return;
-                    }
-                  }
-                }}
-              >
-                {u.name.charAt(0).toUpperCase()}
-              </span>
-            ))}
-          </div>
-          {isCollabHost && (
-            <button className="collab-banner-btn" onClick={() => {
-              // Close any stale login dialog before reopening share dialog
-              setCollabLoginOpen(false);
-              void openShareDialog();
-            }}>
-              {tl('collab.invite')}
-            </button>
-          )}
-          <div className="collab-activity-wrapper">
-            <button className="collab-banner-btn collab-activity-btn" onClick={() => setCollabActivityOpen((v) => !v)} title={tl('collab.activityLog')}>
-              <span className="collab-activity-label">{tl('collab.activity')}</span>
-              <svg className="collab-activity-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-            </button>
-            {collabActivityOpen && (
-              <div className="collab-activity-dropdown">
-                <div className="collab-activity-header">
-                  <strong>{tl('collab.activityLog')}</strong>
-                  <button className="collab-activity-close" onClick={() => setCollabActivityOpen(false)}>&times;</button>
-                </div>
-                <div className="collab-activity-list">
-                  {collabActivityLog.length === 0 && <div className="collab-activity-empty">{tl('collab.noEvents')}</div>}
-                  {[...collabActivityLog].reverse().map((entry, i) => (
-                    <div key={i} className="collab-activity-item">
-                      <span className="collab-activity-time">{entry.time.toLocaleTimeString()}</span>
-                      <span className="collab-activity-msg">{entry.message}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-          <button className="collab-banner-btn collab-banner-btn-stop" onClick={handleStopCollab}>
-            {isCollabHost ? tl('collab.endSession') : tl('collab.disconnect')}
-          </button>
-        </div>
-      )}
       {(cloudSync?.state === 'conflict' || cloudSync?.state === 'problem') && (
         <div className="save-failure-banner cloud-sync-banner" role="status">
           <span className="save-failure-icon" aria-hidden="true">&#9888;</span>
           <span className="save-failure-text">
             {tg(cloudSync.state === 'conflict' ? 'toolbar:status.save.cloudConflict' : 'toolbar:status.save.cloudProblem')}
           </span>
-          {!collabMode && !isHistoryMode && (
+          {!isHistoryMode && (
             <>
               {cloudSync.state === 'conflict' && (
                 <button type="button" className="save-failure-btn" disabled={resolvingCloudConflict}
@@ -6078,7 +4956,7 @@ const ScreenplayEditor = () => {
       )}
       {/* Attach the floating home before PanelSlot mounts, outside Focus Mode hiding. */}
       <div className="fold-panel-home" ref={scribbleHome} />
-      {!isHistoryMode && <MenuBar editor={editor} onDocumentSaved={handleDocumentSaved} onCollaborate={handleCollaborate} onJoinCollab={openJoinCollab} isCollabActive={collabMode} isCollabGuest={collabMode && !isCollabHost} canEditDocumentFormat={!collabMode || collabRole === 'editor'} />}
+      {!isHistoryMode && <MenuBar editor={editor} onDocumentSaved={handleDocumentSaved} />}
       {!isHistoryMode && <Toolbar editor={editor} />}
       {!isHistoryMode && <LayoutDialog />}
       <div className={`editor-layout${foldDock ? ' fold-layout' : ''}${foldNavigationClass}${companionDocked && foldState.fold === 'flat' ? ` fold-companion-${companionPlacement}` : ''}`} style={{ '--fold-nav-width': `${FOLD_NAV_WIDTH}px` } }>
@@ -6472,7 +5350,6 @@ const ScreenplayEditor = () => {
             setFormatPanelOpen(true);
           }}
           overrideSelection={ctxMenuState.savedSelection}
-          isCollabGuest={isCollabGuest}
         />
       )}
       {!isHistoryMode && writingGoalsOpen && <WritingGoalsDialog />}
@@ -6529,11 +5406,11 @@ const ScreenplayEditor = () => {
       {!isHistoryMode && showWelcome && !recoveryPending && <WelcomeDialog onChoice={handleWelcomeChoice} />}
       {/* After the recovery prompt, never alongside it — two launch dialogs at
           once is what #68 warned about. */}
-      {!isHistoryMode && !collabMode && sceneSpacingPrompt
+      {!isHistoryMode && sceneSpacingPrompt
         && !recoveryPending && !recoveryPromptOpen && (
         <SceneSpacingPromptDialog onAnswer={handleSceneSpacingAnswer} />
       )}
-      {!isHistoryMode && !collabMode && (
+      {!isHistoryMode && (
         <RecoveryPromptDialog
           editorReady={!!editor}
           currentProjectId={currentProject?.id ?? null}
@@ -6603,31 +5480,6 @@ const ScreenplayEditor = () => {
         style={{ display: 'none' }}
         onChange={handleImageFileChange}
       />
-      {!isHistoryMode && shareDialogOpen && currentProject && currentScriptId && (
-        <ShareDialog
-          projectId={currentProject.id}
-          scriptId={currentScriptId}
-          scriptTitle={useEditorStore.getState().documentTitle}
-          isCollabActive={collabMode}
-          onStartCollab={handleStartCollab}
-          onClose={() => setShareDialogOpen(false)}
-        />
-      )}
-      {collabLoginOpen && (
-        <CollabLoginDialog
-          onClose={() => setCollabLoginOpen(false)}
-          onSuccess={() => {
-            setCollabLoginOpen(false);
-            setShareDialogOpen(true);
-          }}
-        />
-      )}
-      {joinCollabOpen && (
-        <JoinCollabDialog
-          onJoin={handleJoinCollab}
-          onClose={() => setJoinCollabOpen(false)}
-        />
-      )}
       {dragOverEditor && (
         <div style={{
           position: 'fixed', inset: 0, zIndex: 9999,

@@ -17,8 +17,6 @@ import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 
 import { BOOKMARKABLE_TYPES } from '../../utils/bookmarks.js';
-import { yUndoPluginKey } from 'y-prosemirror';
-import { guardReviewUndo } from '../reviewUndo.js';
 import { ALTERNATES_META } from '../alternates.js';
 import {
   SUGGEST_FORMAT, isFormatStamp, SUGGEST_DELETE, SUGGEST_INSERT, SUGGESTED_JOIN, SUGGESTED_SPLIT, SUGGESTED_TYPE,
@@ -222,10 +220,6 @@ export const Suggestions = Extension.create({
     return { suggester: () => null, onBlocked: () => {}, dropHousekeeping: () => false, allowFormatting: () => true };
   },
 
-  addStorage() {
-    return { restoreUndo: () => {} };
-  },
-
   addExtensions() {
     return [SuggestionInsert, SuggestionDelete, SuggestionFormat];
   },
@@ -246,16 +240,8 @@ export const Suggestions = Extension.create({
     const original = view.props.dispatchTransaction;
     if (!original) return;
     const options = this.options;
-    const undoManager = yUndoPluginKey.getState(view.state)?.undoManager;
-    if (undoManager) {
-      this.storage.restoreUndo = guardReviewUndo(undoManager, options.allowFormatting, () => options.onBlocked('formatCompatibility'));
-    }
-    let formattingAllowed = options.allowFormatting();
     view.setProps({
       dispatchTransaction(tr) {
-        const allowed = options.allowFormatting();
-        if (allowed !== formattingAllowed) undoManager?.stopCapturing();
-        formattingAllowed = allowed;
         if (options.dropHousekeeping() && isHousekeeping(tr) && !onlyGivesSceneIds(tr)) return;
         const me = options.suggester();
         // Adding, switching or dropping a version of a line or scene is not
@@ -275,10 +261,6 @@ export const Suggestions = Extension.create({
         original.call(view, next);
       },
     });
-  },
-
-  onDestroy() {
-    this.storage.restoreUndo?.();
   },
 
   addProseMirrorPlugins() {

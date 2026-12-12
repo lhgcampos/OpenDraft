@@ -159,7 +159,7 @@ const NewDocumentButton
 import { showToast } from './Toast.jsx';
 import ProjectScreen from './ProjectScreen.jsx';
 
-import { errorText, openLiveScript, opensLive } from '../services/liveScripts.js';
+import { opensLive } from '../services/liveScripts.js';
 import { readRevisionState } from '../utils/revisionState.js';
 
 const ITEM_COLORS = [
@@ -619,7 +619,6 @@ const ProjectView = () => {
   // its scripts open in their live session (services/liveScripts).
   const sharedInfo = project?.shared;
   const sharedProject = !!sharedInfo;
-  const canCreateScripts = !sharedInfo || sharedInfo.can_create_scripts;
   const projectFolder = typeof project?.properties?.folder_path === 'string' && project.properties.folder_path.trim()
     ? project.properties.folder_path
     : null;
@@ -845,22 +844,6 @@ const ProjectView = () => {
 
   // ── Handlers ──
 
-  /** In a shared project a new screenplay is made on the server first, then
-   *  opened in its live session: it is never saved from this device directly. */
-  const handleCreateSharedScript = async () => {
-    if (!projectId) return;
-    try {
-      const resp = await client.createScript(projectId, {
-        title: 'Untitled Screenplay' /* i18n-ignore: stored as the document title */,
-        content: { type: 'doc', content: [{ type: 'action', content: [] }] },
-      });
-      await fetchScripts();
-      await openLiveScript(projectId, resp.meta.id, navigate);
-    } catch (err) {
-      showToast(translate('projects:view.sharedCreateFailed', { error: errorText(err) }), 'error');
-    }
-  };
-
   const handleCreateScript = () => {
     if (!projectId || !project) return;
     // Set project context but no script — Save will trigger Save As dialog
@@ -921,14 +904,7 @@ const ProjectView = () => {
   const navigateToScript = useCallback((scriptId) => {
     if (!projectId) return;
     const script = scripts.find((s) => s.id === scriptId);
-    if (opensLive(projectId, script)) {
-      if (script?.format === 'treatment') {
-        showToast(translate('projects:view.sharedTreatment'), 'info');
-        return;
-      }
-      void openLiveScript(projectId, scriptId, navigate);
-      return;
-    }
+    if (opensLive(projectId, script)) return;
     if (script?.format === 'treatment') {
       navigate(`/project/${projectId}/treatment/${scriptId}`, { state: { from: `/project/${projectId}` } });
     } else {
@@ -1401,13 +1377,7 @@ const ProjectView = () => {
         {activeTab === 'scripts' && (
           <div className="project-scripts-tab">
             <div className="project-scripts-actions">
-              {sharedProject ? (
-                canCreateScripts && (
-                  <button className="project-action-btn" onClick={() => void handleCreateSharedScript()}>
-                    {t('view.screenplay')}
-                  </button>
-                )
-              ) : (
+              {!sharedProject && (
                 <>
                   <NewDocumentButton
                     onCreateScreenplay={handleCreateScript}
