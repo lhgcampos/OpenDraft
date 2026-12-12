@@ -1,7 +1,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
-const { test, expect } = require('./desktop-fixture.cjs');
+const { test, expect, openLibraryScript } = require('./desktop-fixture.cjs');
 
 const scriptName = 'The Mill';
 const attachmentName = 'location-reference.txt';
@@ -68,11 +68,7 @@ test('persists a project and an uploaded attachment across Electron launches', a
 
   await desktop.stop(app);
   const restarted = await desktop.launch();
-  if (!await restarted.page.getByText(scriptName, { exact: true }).first().isVisible()) {
-    await restarted.page.getByText('File', { exact: true }).first().click();
-    await restarted.page.getByRole('menuitem', { name: 'Open Script…', exact: true }).click();
-    await restarted.page.getByText(scriptName, { exact: true }).first().dblclick();
-  }
+  await openLibraryScript(restarted.page, scriptName);
   await expect(restarted.page.locator('.screenplay-content[contenteditable="true"]'))
     .toContainText('A lantern shines through the mill window.');
   const reopened = await openAssetManager(restarted.page);
@@ -119,8 +115,6 @@ test('opens a script from a previous SQLite library and keeps the old file intac
   expect(await fs.readFile(previous)).toEqual(original);
 
   await page.getByRole('button', { name: /Blank Document/ }).click();
-  await page.getByText('File', { exact: true }).first().click();
-  await page.getByRole('menuitem', { name: 'Open Script…', exact: true }).click();
-  await page.getByText('Previous Draft', { exact: true }).first().dblclick();
+  await openLibraryScript(page, 'Previous Draft');
   await expect(page.locator('.screenplay-content[contenteditable="true"]')).toContainText('A boat approaches the beacon.');
 });

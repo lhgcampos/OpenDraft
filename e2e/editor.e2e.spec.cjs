@@ -1,7 +1,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { test, expect } = require('./desktop-fixture.cjs');
+const { test, expect, openLibraryScript } = require('./desktop-fixture.cjs');
 
 const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
 const writingSurface = page => page.locator('.screenplay-content[contenteditable="true"]');
@@ -64,8 +64,7 @@ test('local library saves through the keyboard and flushes edits on native close
   await desktop.stop(app);
 
   const reopened = await desktop.launch();
-  await menu(reopened.page, 'File', 'Open Script…');
-  await reopened.page.locator('.open-from-project-dialog').getByText('Beacon', { exact: true }).click();
+  await openLibraryScript(reopened.page, 'Beacon');
   await expect(writingSurface(reopened.page)).toContainText(finalText);
 });
 

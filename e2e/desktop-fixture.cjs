@@ -50,4 +50,10 @@ const test = base.extend({
   },
 });
 
-module.exports = { test, expect };
+async function openLibraryScript(page, title) {
+  await page.getByText('File', { exact: true }).first().click();
+  await page.getByRole('menuitem', { name: 'Open Script…', exact: true }).click();
+  await page.locator('.open-from-project-dialog').getByText(title, { exact: true }).click();
+}
+
+module.exports = { test, expect, openLibraryScript };
