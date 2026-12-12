@@ -45,7 +45,7 @@ jobs:
           npm ci
           python -m pip install playwright==1.62.0
           python -m playwright install --with-deps ${{ matrix.browser }}
-      - name: Serve the compiled web editor
+      - name: Serve the local accessibility test fixture
         run: |
           npm run build:web -- --test-fixtures --out-dir "$RUNNER_TEMP/opendraft-web"
           python3 -m http.server 5173 --bind 127.0.0.1 --protocol HTTP/1.1 --directory "$RUNNER_TEMP/opendraft-web" > "$RUNNER_TEMP/accessibility-web.log" 2>&1 &

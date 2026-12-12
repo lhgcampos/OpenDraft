@@ -190,9 +190,6 @@ describe('reversible character formatting', () => {
 it('merges simultaneous agreeing proposals without losing either reviewer, and resolves them safely', async () => {
   const Y = await import('yjs');
   const { updateYFragment, yDocToProsemirrorJSON } = await import('y-prosemirror');
-  const { checkSuggesterUpdate } = await import(
-    '../../../../collab-server/src/services/suggestionGuard.ts'
-  );
   const base = stateOf(),
     seed = new Y.Doc();
   const write = (ydoc, s) =>
@@ -211,16 +208,7 @@ it('merges simultaneous agreeing proposals without losing either reviewer, and r
   write(a, suggest(base, base.tr.addMark(1, 4, schema.marks.bold.create()), 'Ann'));
   write(b, suggest(base, base.tr.addMark(1, 4, schema.marks.bold.create()), 'Bob'));
   Y.applyUpdate(server, Y.encodeStateAsUpdate(a, vector));
-  const updateB = Y.encodeStateAsUpdate(b, vector);
-  expect(
-    checkSuggesterUpdate(
-      Y ,
-      server,
-      updateB,
-      { name: 'Bob', uid: 'Bob' },
-    ),
-  ).toBeNull();
-  Y.applyUpdate(server, updateB);
+  Y.applyUpdate(server, Y.encodeStateAsUpdate(b, vector));
   const merged = EditorState.create({
     schema,
     doc: schema.nodeFromJSON(yDocToProsemirrorJSON(server, 'default')),

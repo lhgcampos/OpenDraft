@@ -15,6 +15,7 @@ const retiredDependency = /^(?:@(?:hocuspocus|huggingface)\/[^/]+|@tiptap\/exten
 const retiredRenderer = /^(?:addons\/dictation\/|plugins\/|services\/tts\/|(?:components\/(?:Auth(?:Bootstrap|Gate|Indicator)|BeatBoard|CharacterProfiles|(?:Series)?ReportsDialog|ReportBrowser)|services\/(?:authedFetch|collabAuth|collabSync|cloudApi|localLocations)|stores\/locationStore)\.[cm]?jsx?$)/;
 const retiredPlatformDirectory = /^(?:src-tauri|android|ios|fastlane|backend|collab-server|deploy|landing|build-plugins)\//i;
 const retiredPlatformConfig = /(?:^|\/)(?:vite\.config\.[^/]+|tauri\.conf\.[^/]+|capacitor\.config\.[^/]+|Cargo\.toml|Cargo\.lock|Dockerfile[^/]*|\.dockerignore)$/i;
+const retiredServiceScripts = /^(?:setup_auth_env|start_backend|start_collab|start_demo|start_frontend)\.sh$/;
 const platformSource = /\.(?:[cm]?jsx?|[cm]?tsx?|py|rs|java|kt|swift|sh|html|ya?ml|toml|json|gradle)$|(?:^|\/)(?:Fastfile|Appfile|Gemfile|Procfile)$/i;
 const platformReference = /(?:^|[\s/])(?:vite|tauri(?:-build)?|cargo|rustc|capacitor|cap)(?=$|[\s/])/i;
 
@@ -100,7 +101,7 @@ function inspect() {
   }
 
   for (const file of files) {
-    if (retiredPlatformConfig.test(file) || file.endsWith('.rs') ||
+    if (retiredPlatformConfig.test(file) || retiredServiceScripts.test(file) || file.endsWith('.rs') ||
         (retiredPlatformDirectory.test(file) && platformSource.test(file))) report('retired-platform-file', file);
 
     if (path.posix.basename(file) === 'package.json') {

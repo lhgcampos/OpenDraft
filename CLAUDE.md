@@ -1,5 +1,9 @@
 # OpenDraft — Claude Instructions
 
+As instruções atuais do aplicativo Electron estão no [backlog](BACKLOG.md) e no
+[guia do desktop](docs/desktop-build.md). As seções abaixo preservam o contexto
+histórico do projeto original.
+
 ## Open-Core Architecture
 
 OpenDraft is open source (MIT license). Features built outside this repository reach it as plugins, add-ons or host apps through the plugin system, without modifying core code.
