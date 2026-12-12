@@ -6,6 +6,7 @@ import { collectNumberedElements, elementNumberAt, elementNumbersPluginKey } fro
 import SourceBackupRecovery from './SourceBackupRecovery';
 import NotOnApple from './NotOnApple';
 import { isNativeApp } from '../services/platform';
+import { getCurrentWindow } from '../desktop/window';
 import { ExternalSaveCancelled, externalScreenplay } from '../services/externalSave';
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useId } from 'react';
 import { ModalOverlay } from './ModalOverlay';
@@ -2202,7 +2203,6 @@ const MenuBar: React.FC<MenuBarProps> = ({
 
     (async () => {
       try {
-        const { getCurrentWindow } = await import('../desktop/window');
         const appWindow = getCurrentWindow();
         const stop = await appWindow.onCloseRequested(async (event) => {
           if (!editorHasUnsavedChanges()) return;

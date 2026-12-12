@@ -3,6 +3,7 @@ import { normalizePluginData } from '../utils/pluginData';
 import { dragCarriesFiles } from '../utils/fileDropGuard';
 import { isNotFoundError } from '../utils/notFound';
 import { usePluginDataStore } from '../stores/pluginDataStore';
+import { getCurrentWindow } from '../desktop/window';
 import React, { useEffect, useLayoutEffect, useCallback, useRef, useState, useMemo, useSyncExternalStore } from 'react';
 import { panelResize } from '../utils/panelResize';
 import { useTranslation, Trans } from 'react-i18next';
@@ -4027,10 +4028,7 @@ const ScreenplayEditor: React.FC = () => {
     if (isNativeApp()) {
       (async () => {
         try {
-          const { getCurrentWebviewWindow } = await import(
-            '../desktop/window'
-          );
-          const win = getCurrentWebviewWindow();
+          const win = getCurrentWindow();
           const unlisten = await win.onCloseRequested(async (event) => {
             if (editor.isDestroyed) return;
             const content = buildSaveContent();
@@ -5388,8 +5386,7 @@ const ScreenplayEditor: React.FC = () => {
       // Use window-scoped listener so emit_to(label) only reaches THIS window
       // and doesn't replace content in other open windows.
       try {
-        const { getCurrentWebviewWindow } = await import('../desktop/window');
-        const currentWindow = getCurrentWebviewWindow();
+        const currentWindow = getCurrentWindow();
         const unlisten = await currentWindow.listen<string>('open-file', (event) => {
           if (!cancelled && event.payload !== handledPath) {
             console.log('[file-assoc] open-file event:', event.payload);

@@ -259,10 +259,14 @@ function createEditor({ origin, filename } = {}) {
     editors.delete(win);
     rebuildMenu();
   });
-  win.webContents.on('render-process-gone', () => {
+  const resetCloseWatch = () => {
     clearTimeout(state.pending?.timeout);
     state.pending = null;
     state.watchClose = false;
+  };
+  win.webContents.on('render-process-gone', resetCloseWatch);
+  win.webContents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
+    if (isMainFrame && !isSameDocument) resetCloseWatch();
   });
 
   const rememberPlacement = () => {

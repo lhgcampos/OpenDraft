@@ -19,13 +19,13 @@ interface CloseRequest {
 
 type CloseHandler = (event: CloseRequest) => void | Promise<void>;
 const closeHandlers = new Set<CloseHandler>();
-let stopCloseEvents: (() => void) | undefined;
 let watchingClose: Promise<void> | undefined;
 
 async function onCloseRequested(handler: CloseHandler): Promise<() => void> {
-  closeHandlers.add(handler);
-  if (!stopCloseEvents) {
-    stopCloseEvents = listen<{ id: number }>('window:closeRequested', ({ id }) => {
+  if (!watchingClose) {
+    // Keep the listener for the life of the renderer so close requests are
+    // always answered, even between an effect's cleanup and registration.
+    const stop = listen<{ id: number }>('window:closeRequested', ({ id }) => {
       let prevented = false;
       const request = { preventDefault: () => { prevented = true; } };
       for (const closeHandler of closeHandlers) {
@@ -44,26 +44,20 @@ async function onCloseRequested(handler: CloseHandler): Promise<() => void> {
         console.error('[window] Could not reply to a close request:', error);
       });
     });
-    watchingClose = invoke('window:watchClose', { enabled: true });
+    watchingClose = invoke<void>('window:watchClose', { enabled: true }).catch(error => {
+      stop();
+      watchingClose = undefined;
+      throw error;
+    });
   }
+  closeHandlers.add(handler);
   try {
     await watchingClose;
   } catch (error) {
     closeHandlers.delete(handler);
-    stopCloseEvents?.();
-    stopCloseEvents = undefined;
-    watchingClose = undefined;
     throw error;
   }
-  return () => {
-    if (!closeHandlers.delete(handler) || closeHandlers.size) return;
-    stopCloseEvents?.();
-    stopCloseEvents = undefined;
-    watchingClose = undefined;
-    void invoke('window:watchClose', { enabled: false }).catch((error) => {
-      console.error('[window] Could not stop watching close requests:', error);
-    });
-  };
+  return () => { closeHandlers.delete(handler); };
 }
 
 const currentWindow = {
@@ -83,5 +77,3 @@ const currentWindow = {
 export function getCurrentWindow(): typeof currentWindow {
   return currentWindow;
 }
-
-export const getCurrentWebviewWindow = getCurrentWindow;
