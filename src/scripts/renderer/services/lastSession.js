@@ -58,14 +58,13 @@ function storageKey() {
 export function rememberLastSession(
   projectId,
   scriptId,
-  owner = null,
 ) {
   try {
     if (!projectId || !scriptId) {
       localStorage.removeItem(storageKey());
       return;
     }
-    const entry = { projectId, scriptId, at: Date.now(), owner };
+    const entry = { projectId, scriptId, at: Date.now() };
     localStorage.setItem(storageKey(), JSON.stringify(entry));
   } catch (err) {
     console.warn('[last-session] could not record the open script:', err);
@@ -75,11 +74,10 @@ export function rememberLastSession(
 /**
  * The script to reopen, or null when there is nothing worth reopening.
  *
- * `currentUser` is the signed-in account's id, or null. A script recorded for
- * a different account is passed over but kept, so it still reopens when that
- * account signs back in.
+ * A legacy server entry is ignored. Local entries from earlier versions
+ * still reopen.
  */
-export function readLastSession(currentUser = null) {
+export function readLastSession() {
   let raw;
   try {
     raw = localStorage.getItem(storageKey());
@@ -101,7 +99,8 @@ export function readLastSession(currentUser = null) {
       clearLastSession();
       return null;
     }
-    if (parsed.owner && parsed.owner !== currentUser) return null;
+    // A legacy record with an owner referred to a server document.
+    if (parsed.owner) return null;
     return parsed;
   } catch (err) {
     console.warn('[last-session] discarding an unreadable record:', err);

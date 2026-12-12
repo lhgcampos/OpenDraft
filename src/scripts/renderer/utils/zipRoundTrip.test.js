@@ -10,7 +10,6 @@ import { describe, it, beforeEach, mock } from 'node:test';
 import { expect } from 'expect';
 import JSZip from 'jszip';
 
-const apiEvents = (() => [])();
 const actual1 = await import("../services/api.js");
 const replacement1 = await (() => {
   class ApiError extends Error {
@@ -25,7 +24,6 @@ const replacement1 = await (() => {
   return {
     ApiError,
     api: {},
-    dispatchApiEvent: (name, detail) => { apiEvents.push({ name, detail }); },
   };
 })(async () => actual1);
 const { default: default1, ...named1 } = { ...actual1, ...replacement1 };
@@ -39,42 +37,9 @@ const replacement2 = await (() => ({
 const { default: default2, ...named2 } = { ...actual2, ...replacement2 };
 mock.module("../services/scratchAssets.js", { defaultExport: default2, namedExports: named2 });
 
-const cloud = (() => ({
-  base: 'https://cloud.example',
-  calls: [] ,
-  /** Make the named call reject with this. */
-  fail: {} ,
-}))();
-const actual3 = await import("../services/cloudApi.js");
-const replacement3 = await (() => {
-  const record = (name) => async (...args) => {
-    cloud.calls.push({ name, args });
-    if (cloud.fail[name]) throw cloud.fail[name];
-    if (name === 'createProject') return { id: 'cloud-proj', name: args[0] };
-    if (name === 'createScript') return { meta: { id: `cloud-script-${cloud.calls.length}` } };
-    return {};
-  };
-  return {
-    cloudApi: Object.fromEntries(
-      ['createProject', 'updateProject', 'deleteProject', 'createScript', 'saveScript', 'putDeviceAsset', 'checkAdditions']
-        .map((n) => [n, record(n)]),
-    ),
-  };
-})(async () => actual3);
-const { default: default3, ...named3 } = { ...actual3, ...replacement3 };
-mock.module("../services/cloudApi.js", { defaultExport: default3, namedExports: named3 });
-const actual4 = await import("../config.js");
-const replacement4 = await (async (importOriginal) => ({
-  ...(await importOriginal()),
-  getApiBase: () => cloud.base,
-}))(async () => actual4);
-const { default: default4, ...named4 } = { ...actual4, ...replacement4 };
-mock.module("../config.js", { defaultExport: default4, namedExports: named4 });
-
 const { ApiError } = await import("../services/api.js");
 const { buildProjectZip } = await import("./zipExport.js");
-const { importProjectFromZip, groupScriptFiles, remapAssets, cloudZipImportClient, measureArchive } = await import("./zipImport.js");
-const { useSettingsStore } = await import("../stores/settingsStore.js");
+const { importProjectFromZip, groupScriptFiles, remapAssets } = await import("./zipImport.js");
 
 
 /** An in-memory stand-in for local storage — just the calls the zip uses. */
@@ -281,161 +246,6 @@ describe('project zip round trip', () => {
     const target = makeBackend();
     target.createScript = async () => { throw new Error('quota'); };
     await expect(roundTrip(source, pid, target)).rejects.toThrow(/None of the 3 scripts/);
-    expect(target.projects.size).toBe(0);
-  });
-});
-
-describe('importing into the cloud', () => {
-  const signIn = (id) => useSettingsStore.setState({
-    collabAuth: { ...useSettingsStore.getState().collabAuth, user: { ...(useSettingsStore.getState().collabAuth.user ?? {}), id }  },
-  });
-
-  beforeEach(() => {
-    cloud.calls.length = 0;
-    cloud.fail = {};
-    apiEvents.length = 0;
-    cloud.base = 'https://cloud.example';
-    signIn('writer-1');
-  });
-
-  const exported = async () => {
-    const source = makeBackend();
-    const { data } = await buildProjectZip(await seedProject(source), source);
-    return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) ;
-  };
-  const quotaError = (kind) => new (ApiError )(
-    402, { detail: { error: 'quota_exceeded', kind, message: `over ${kind}`, current_plan: 'free', limit: 1, current: 1 } }, `over ${kind}`,
-  );
-
-  it('asks whether the whole archive fits before creating anything', async () => {
-    await importProjectFromZip(await exported(), '', cloudZipImportClient());
-    expect(cloud.calls[0].name).toBe('checkAdditions');
-    const plan = cloud.calls[0].args[0] ;
-    expect(plan.files).toBe(3);
-    expect(plan.largest_upload_bytes).toBe(4);
-    expect(plan.bytes).toBeGreaterThan(4);
-  });
-
-  it('creates nothing when the account has no room for the archive', async () => {
-    cloud.fail.checkAdditions = quotaError('files');
-    await expect(importProjectFromZip(await exported(), '', cloudZipImportClient())).rejects.toThrow(/over files/);
-    expect(cloud.calls.map((c) => c.name)).toEqual(['checkAdditions']);
-  });
-
-  it('leaves imports onto this device alone: no cloud check, no limit', async () => {
-    // A cloud that would refuse everything: the device import must never ask it.
-    cloud.fail.checkAdditions = quotaError('files');
-    cloud.fail.createScript = quotaError('files');
-    cloud.fail.putDeviceAsset = quotaError('storage');
-    const zip = new JSZip();
-    zip.file('project.json', JSON.stringify({ name: 'Big Local', properties: {} }));
-    const titles = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight'];
-    titles.forEach((title, i) => {
-      zip.file(`scripts/${title}.meta.json`, JSON.stringify({ title, sort_order: i }));
-      zip.file(`scripts/${title}.json`, JSON.stringify(doc(title)));
-    });
-    zip.file('assets/index.json', JSON.stringify([{ id: 'a', filename: 'a.png', mime_type: 'image/png', path: 'assets/a__a.png' }]));
-    zip.file('assets/a__a.png', new Uint8Array([1, 2, 3]));
-    const local = makeBackend();
-    const result = await importProjectFromZip(await zip.generateAsync({ type: 'arraybuffer' }), '', local);
-    expect(result.imported).toBe(titles.length);
-    expect(result.assetsRestored).toBe(1);
-    expect(local.scripts.get(result.projectId).map((s) => s.meta.title)).toEqual(titles);
-    expect(cloud.calls).toEqual([]);
-    expect(apiEvents).toEqual([]);
-  });
-
-  it('still imports from a server that predates the up-front check', async () => {
-    cloud.fail.checkAdditions = new (ApiError )(404, null, 'Not Found');
-    const result = await importProjectFromZip(await exported(), '', cloudZipImportClient());
-    expect(result.imported).toBe(3);
-    expect(cloud.calls.map((c) => c.name)).toContain('createProject');
-  });
-
-  it('stops and removes the project when an image is refused for storage, showing the quota dialog', async () => {
-    cloud.fail.putDeviceAsset = quotaError('storage');
-    const err = await importProjectFromZip(await exported(), '', cloudZipImportClient()).catch((e) => e);
-    expect(err).toMatchObject({ status: 402, handled: true });
-    expect(apiEvents).toEqual([{ name: 'opendraft:quota-exceeded', detail: expect.objectContaining({ kind: 'storage' }) }]);
-    const names = cloud.calls.map((c) => c.name);
-    expect(names).not.toContain('createScript');
-    expect(names[names.length - 1]).toBe('deleteProject');
-  });
-
-  it('writes the project, its scripts and its images to the cloud account', async () => {
-    const source = makeBackend();
-    const pid = await seedProject(source);
-    const { data } = await buildProjectZip(pid, source);
-    const result = await importProjectFromZip(
-      data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) , '', cloudZipImportClient(),
-    );
-    expect(result.projectId).toBe('cloud-proj');
-    expect(result.imported).toBe(3);
-    expect(result.assetsRestored).toBe(1);
-    expect(result.assetsFailed).toBe(0);
-
-    const upload = cloud.calls.find((c) => c.name === 'putDeviceAsset');
-    const [projectId, assetId, bytes, filename, mime] = upload.args ;
-    expect(projectId).toBe('cloud-proj');
-    expect(Array.from(bytes)).toEqual([137, 80, 78, 71]);
-    expect([filename, mime]).toEqual(['poster.png', 'image/png']);
-
-    // The script with the image points at the id the image was uploaded under.
-    const actOne = cloud.calls.find((c) => c.name === 'createScript' && (c.args[1] ).title === 'Act One');
-    const image = ((actOne.args[1] )
-      .content.content).find((n) => n.type === 'image');
-    expect(image.attrs).toMatchObject({ assetId, projectId: 'cloud-proj' });
-  });
-
-  it('ties every request to the account the import started in', async () => {
-    const client = cloudZipImportClient();
-    await client.createScript('p', { title: 'T' });
-    const scope = cloud.calls[0].args[2] ;
-    expect(scope.base).toBe('https://cloud.example');
-    expect(scope.isCurrent()).toBe(true);
-    signIn('writer-2');
-    expect(scope.isCurrent()).toBe(false);
-    signIn('writer-1');
-    cloud.base = 'https://other.example';
-    expect(scope.isCurrent()).toBe(false);
-  });
-});
-
-describe('measureArchive', () => {
-  it('counts scripts, bytes and the biggest image', async () => {
-    const zip = new JSZip();
-    zip.file('project.json', '{}');
-    zip.file('scripts/A.meta.json', '{"title":"A"}');
-    zip.file('scripts/A.json', '{"type":"doc"}');
-    zip.file('scripts/B.json', '{}');
-    zip.file('assets/index.json', JSON.stringify([
-      { id: 'x', filename: 'x.png', mime_type: 'image/png', path: 'assets/x__x.png' },
-      { id: 'y', filename: 'y.png', mime_type: 'image/png', path: 'assets/y__y.png' },
-    ]));
-    zip.file('assets/x__x.png', new Uint8Array(10));
-    zip.file('assets/y__y.png', new Uint8Array(25));
-    const loaded = await JSZip.loadAsync(await zip.generateAsync({ type: 'arraybuffer' }));
-    const paths = [];
-    loaded.forEach((p, e) => { if (!e.dir) paths.push(p); });
-    expect(await measureArchive(loaded, paths)).toEqual({
-      files: 2, bytes: 13 + 14 + 2 + 10 + 25, largestUpload: 25,
-    });
-  });
-});
-
-describe('quota', () => {
-  it('stops at a quota refusal and removes the half-imported project', async () => {
-    const source = makeBackend();
-    const pid = await seedProject(source);
-    const target = makeBackend();
-    let created = 0;
-    const realCreate = target.createScript;
-    target.createScript = async (...args) => {
-      if (++created > 1) throw new (ApiError )(402, 'quota_exceeded');
-      return realCreate(...args);
-    };
-    await expect(roundTrip(source, pid, target)).rejects.toThrow(/quota_exceeded/);
-    expect(created).toBe(2);
     expect(target.projects.size).toBe(0);
   });
 });

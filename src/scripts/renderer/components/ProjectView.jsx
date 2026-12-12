@@ -1,4 +1,3 @@
-import { onlineServicesEnabled } from '../services/onlinePolicy.js';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { normalizePluginData } from '../utils/pluginData.js';
 import { usePluginDataStore } from '../stores/pluginDataStore.js';
@@ -10,7 +9,7 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { Trans, useTranslation } from 'react-i18next';
 import { compareText, formatDate as formatDateLocale, formatNumber } from '../i18n/format.js';
 import { t as translate } from '../i18n/index.js';
-import { FaCloud, FaDesktop, FaFolder, FaExclamationTriangle, FaUserFriends, FaExchangeAlt, FaChartBar, FaFileArchive, FaFileExport, FaInfoCircle, FaLink } from 'react-icons/fa';
+import { FaDesktop, FaFolder, FaExclamationTriangle, FaExchangeAlt, FaChartBar, FaFileArchive, FaFileExport, FaInfoCircle } from 'react-icons/fa';
 import {
   DndContext,
   closestCenter,
@@ -27,7 +26,6 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { ApiError, api } from '../services/api.js';
-import { cloudApi } from '../services/cloudApi.js';
 import { projectApi } from '../services/projectApi.js';
 import { forgetLastSessionFor } from '../services/lastSession.js';
 import { useGoBackTo } from '../hooks/useGoBack.js';
@@ -55,7 +53,7 @@ import ProjectRenameDialog from './ProjectRenameDialog.jsx';
 import { scriptOpenAnywhere } from '../services/openDocuments.js';
 import ProjectStorageDialog from './ProjectStorageDialog.jsx';
 import DeleteEmptyProjectDialog from './DeleteEmptyProjectDialog.jsx';
-import { isDesktopApp, isWeb } from '../services/platform.js';
+import { isDesktopApp } from '../services/platform.js';
 import { useLinkedFileStore, } from '../stores/linkedFileStore.js';
 import Select from './Select.jsx';
 
@@ -158,7 +156,6 @@ const NewDocumentButton
 import { showToast } from './Toast.jsx';
 import ProjectScreen from './ProjectScreen.jsx';
 
-import { opensLive } from '../services/liveScripts.js';
 import { readRevisionState } from '../utils/revisionState.js';
 
 const ITEM_COLORS = [
@@ -170,7 +167,6 @@ const ITEM_COLORS = [
 
 const SortableScriptRow = ({
   script,
-  source,
   sortKey,
   onNavigate,
   onPin,
@@ -184,7 +180,6 @@ const SortableScriptRow = ({
   filePath,
   fileState,
   onFileAction,
-  readOnly = false,
 }) => {
   const { t } = useTranslation(['projects', 'common']);
   const {
@@ -194,7 +189,7 @@ const SortableScriptRow = ({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: script.id, disabled: sortKey !== 'custom' || readOnly });
+  } = useSortable({ id: script.id, disabled: sortKey !== 'custom' });
 
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [showActions, setShowActions] = useState(false);
@@ -269,7 +264,7 @@ const SortableScriptRow = ({
         ) : (
           <div
             className="project-script-title"
-            onDoubleClick={(e) => { if (readOnly) return; e.stopPropagation(); setEditing(true); setEditTitle(script.title); }}
+            onDoubleClick={(e) => { e.stopPropagation(); setEditing(true); setEditTitle(script.title); }}
             title={t('list.doubleClickRename')}
           >
             {script.title}
@@ -289,11 +284,10 @@ const SortableScriptRow = ({
           <span>{formatSize(script.size_bytes)}</span>
           <span className="project-card-dot">&middot;</span>
           <span
-            className={`source-badge source-badge--${source}`}
-            title={source === 'cloud' ? t('list.storedCloud') : t('list.storedLocal')}
+            className="source-badge source-badge--local"
+            title={t('list.storedLocal')}
           >
-            {source === 'cloud' ? <FaCloud /> : <FaDesktop />}
-            {source === 'cloud' ? t('list.cloudBadge') : t('list.localBadge')}
+            <FaDesktop /> {t('list.localBadge')}
           </span>
           {filePath && (
             <>
@@ -306,27 +300,23 @@ const SortableScriptRow = ({
 
       {/* Actions */}
       <div className="script-item-actions">
-        {!readOnly && (
-          <>
-            <button
-              className={`card-action-btn pin-btn${script.pinned ? ' active' : ''}`}
-              onClick={() => onPin(script.id, !script.pinned)}
-              title={script.pinned ? t('list.unpin') : t('list.pin')}
-            >
-              &#x1F4CC;
-            </button>
-            <button
-              className="card-action-btn color-btn"
-              onClick={() => setShowColorPicker(!showColorPicker)}
-              title={t('list.setColor')}
-            >
-              <span
-                className="color-dot"
-                style={{ backgroundColor: script.color || '#666' }}
-              />
-            </button>
-          </>
-        )}
+        <button
+          className={`card-action-btn pin-btn${script.pinned ? ' active' : ''}`}
+          onClick={() => onPin(script.id, !script.pinned)}
+          title={script.pinned ? t('list.unpin') : t('list.pin')}
+        >
+          &#x1F4CC;
+        </button>
+        <button
+          className="card-action-btn color-btn"
+          onClick={() => setShowColorPicker(!showColorPicker)}
+          title={t('list.setColor')}
+        >
+          <span
+            className="color-dot"
+            style={{ backgroundColor: script.color || '#666' }}
+          />
+        </button>
         <button
           className="card-action-btn more-btn"
           onClick={() => setShowActions(!showActions)}
@@ -339,13 +329,9 @@ const SortableScriptRow = ({
       {/* Actions dropdown */}
       {showActions && (
         <div className="script-actions-dropdown" onClick={(e) => e.stopPropagation()}>
-          {!readOnly && (
-            <>
-              <div className="dropdown-item" onClick={() => { setEditing(true); setEditTitle(script.title); setShowActions(false); }}>{t('common:rename')}</div>
-              <div className="dropdown-item" onClick={() => { onDuplicate(script.id); setShowActions(false); }}>{t('view.duplicate')}</div>
-              <div className="dropdown-separator" />
-            </>
-          )}
+          <div className="dropdown-item" onClick={() => { setEditing(true); setEditTitle(script.title); setShowActions(false); }}>{t('common:rename')}</div>
+          <div className="dropdown-item" onClick={() => { onDuplicate(script.id); setShowActions(false); }}>{t('view.duplicate')}</div>
+          <div className="dropdown-separator" />
           <div className="dropdown-item" onClick={() => { onExport(script.id, 'fdx'); setShowActions(false); }}>{t('view.exportAs', { format: 'FDX' })}</div>
           <div className="dropdown-item" onClick={() => { onExport(script.id, 'fountain'); setShowActions(false); }}>{t('view.exportAs', { format: 'Fountain' })}</div>
           <div className="dropdown-item" onClick={() => { onExport(script.id, 'pdf'); setShowActions(false); }}>{t('view.exportAs', { format: 'PDF' })}</div>
@@ -353,12 +339,8 @@ const SortableScriptRow = ({
           {onFileAction && (
             <FileMenuItems scriptId={script.id} filePath={filePath} onFileAction={onFileAction} close={() => setShowActions(false)} />
           )}
-          {!readOnly && (
-            <>
-              <div className="dropdown-separator" />
-              <div className="dropdown-item dropdown-item-danger" onClick={() => { onDelete(script.id); setShowActions(false); }}>{t('common:delete')}</div>
-            </>
-          )}
+          <div className="dropdown-separator" />
+          <div className="dropdown-item dropdown-item-danger" onClick={() => { onDelete(script.id); setShowActions(false); }}>{t('common:delete')}</div>
         </div>
       )}
 
@@ -386,7 +368,6 @@ const SortableScriptRow = ({
 
 const ScriptCard = ({
   script,
-  source,
   sortKey,
   onNavigate,
   onPin,
@@ -398,7 +379,6 @@ const ScriptCard = ({
   filePath,
   fileState,
   onFileAction,
-  readOnly = false,
 }) => {
   const { t } = useTranslation(['projects', 'common']);
   const {
@@ -408,7 +388,7 @@ const ScriptCard = ({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: script.id, disabled: sortKey !== 'custom' || readOnly });
+  } = useSortable({ id: script.id, disabled: sortKey !== 'custom' });
 
   const [showActions, setShowActions] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -490,22 +470,20 @@ const ScriptCard = ({
         ) : (
           <div
             className="script-card-title"
-            onDoubleClick={(e) => { if (readOnly) return; e.stopPropagation(); setEditing(true); setEditTitle(script.title); }}
+            onDoubleClick={(e) => { e.stopPropagation(); setEditing(true); setEditTitle(script.title); }}
             title={t('list.doubleClickRename')}
           >
             {script.title}
           </div>
         )}
         <div className="script-card-actions">
-          {!readOnly && (
-            <button
-              className={`card-action-btn pin-btn${script.pinned ? ' active' : ''}`}
-              onClick={(e) => { e.stopPropagation(); onPin(script.id, !script.pinned); }}
-              title={script.pinned ? t('list.unpin') : t('list.pin')}
-            >
-              &#x1F4CC;
-            </button>
-          )}
+          <button
+            className={`card-action-btn pin-btn${script.pinned ? ' active' : ''}`}
+            onClick={(e) => { e.stopPropagation(); onPin(script.id, !script.pinned); }}
+            title={script.pinned ? t('list.unpin') : t('list.pin')}
+          >
+            &#x1F4CC;
+          </button>
           <button
             className="card-action-btn more-btn"
             onClick={(e) => { e.stopPropagation(); setShowActions(!showActions); }}
@@ -525,11 +503,10 @@ const ScriptCard = ({
           <FileBadge path={filePath} state={fileState} />
         ) : (
           <span
-            className={`source-badge source-badge--${source}`}
-            title={source === 'cloud' ? t('list.storedCloud') : t('list.storedLocal')}
+            className="source-badge source-badge--local"
+            title={t('list.storedLocal')}
           >
-            {source === 'cloud' ? <FaCloud /> : <FaDesktop />}
-            {source === 'cloud' ? t('list.cloudBadge') : t('list.localBadge')}
+            <FaDesktop /> {t('list.localBadge')}
           </span>
         )}
       </div>
@@ -537,13 +514,9 @@ const ScriptCard = ({
       {/* Actions dropdown */}
       {showActions && (
         <div className="script-actions-dropdown script-card-dropdown" onClick={(e) => e.stopPropagation()}>
-          {!readOnly && (
-            <>
-              <div className="dropdown-item" onClick={() => { setEditing(true); setEditTitle(script.title); setShowActions(false); }}>{t('common:rename')}</div>
-              <div className="dropdown-item" onClick={() => { onDuplicate(script.id); setShowActions(false); }}>{t('view.duplicate')}</div>
-              <div className="dropdown-separator" />
-            </>
-          )}
+          <div className="dropdown-item" onClick={() => { setEditing(true); setEditTitle(script.title); setShowActions(false); }}>{t('common:rename')}</div>
+          <div className="dropdown-item" onClick={() => { onDuplicate(script.id); setShowActions(false); }}>{t('view.duplicate')}</div>
+          <div className="dropdown-separator" />
           <div className="dropdown-item" onClick={() => { onExport(script.id, 'fdx'); setShowActions(false); }}>{t('view.exportAs', { format: 'FDX' })}</div>
           <div className="dropdown-item" onClick={() => { onExport(script.id, 'fountain'); setShowActions(false); }}>{t('view.exportAs', { format: 'Fountain' })}</div>
           <div className="dropdown-item" onClick={() => { onExport(script.id, 'pdf'); setShowActions(false); }}>{t('view.exportAs', { format: 'PDF' })}</div>
@@ -551,12 +524,8 @@ const ScriptCard = ({
           {onFileAction && (
             <FileMenuItems scriptId={script.id} filePath={filePath} onFileAction={onFileAction} close={() => setShowActions(false)} />
           )}
-          {!readOnly && (
-            <>
-              <div className="dropdown-separator" />
-              <div className="dropdown-item dropdown-item-danger" onClick={() => { onDelete(script.id); setShowActions(false); }}>{t('common:delete')}</div>
-            </>
-          )}
+          <div className="dropdown-separator" />
+          <div className="dropdown-item dropdown-item-danger" onClick={() => { onDelete(script.id); setShowActions(false); }}>{t('common:delete')}</div>
         </div>
       )}
     </div>
@@ -573,18 +542,6 @@ const ProjectView = () => {
   // Leaving this screen must not push a second copy of the projects list on
   // top of it — that is what trapped the two screens in a loop (issue #66).
   const backToProjects = useGoBackTo('/projects');
-  // Project's storage source — drives both the routing dispatchers (already
-  // handled by projectApi) and the visual badges on individual scripts.
-  const isCloud = useProjectStore((s) => projectId ? Boolean(s.cloudProjects[projectId]) : false);
-  // The web app keeps every project on the server, so it is Cloud there even
-  // before this browser has a marker for it (opened by link, or restored by
-  // support after being deleted). Display only: routing still follows isCloud.
-  const projectSource = isCloud || isWeb() ? 'cloud' : 'local';
-  // All script-level reads/writes (rename, pin, color, delete, duplicate)
-  // need to go to the same backend that owns the project. Without this,
-  // renaming or deleting a script inside a cloud project would hit local
-  // the project library, find nothing, and silently no-op (or 404).
-  const client = isCloud ? cloudApi : api;
   const [project, setProject] = useState(null);
   const [scripts, setScripts] = useState([]);
   const [versions, setVersions] = useState([]);
@@ -610,14 +567,9 @@ const ProjectView = () => {
     (location.state )?.deletedScript ?? null,
   );
   // Scripts saved to files on disk (issue #135): script id → file path.
-  // Desktop and local projects only; a cloud project has no files here.
-  const canLinkFiles = isDesktopApp() && !isCloud;
+  const canLinkFiles = isDesktopApp();
   const [fileLinks, setFileLinks] = useState({});
   const fileStates = useLinkedFileStore((s) => s.byScript);
-  // A project someone shared with you: the owner's settings stay theirs, and
-  // its scripts open in their live session (services/liveScripts).
-  const sharedInfo = project?.shared;
-  const sharedProject = !!sharedInfo;
   const projectFolder = typeof project?.properties?.folder_path === 'string' && project.properties.folder_path.trim()
     ? project.properties.folder_path
     : null;
@@ -834,12 +786,11 @@ const ProjectView = () => {
   );
   const [seriesReportsOpen, setSeriesReportsOpen] = useState(false);
   const seriesEpisodes = React.useMemo(() => episodeScripts(scripts), [scripts]);
-  const readEpisode = React.useCallback((scriptId) => client.getScript(projectId, scriptId), [client, projectId]);
+  const readEpisode = React.useCallback((scriptId) => api.getScript(projectId, scriptId), [projectId]);
   // Rename a character or location in every script (ProjectRenameDialog). Treatments have no cues or headings.
   const [renameOpen, setRenameOpen] = useState(false);
   const renameScripts = React.useMemo(() => allSortedScripts.filter((s) => s.format !== 'treatment'), [allSortedScripts]);
-  const readForRename = React.useCallback((scriptId) => client.getScript(projectId, scriptId), [client, projectId]);
-  const isLiveScript = React.useCallback((script) => opensLive(projectId, script), [projectId]);
+  const readForRename = React.useCallback((scriptId) => api.getScript(projectId, scriptId), [projectId]);
 
   // ── Handlers ──
 
@@ -884,7 +835,7 @@ const ProjectView = () => {
     const name = rawName.trim() || 'Untitled Treatment' /* i18n-ignore: stored as the treatment's title */;
     setTreatmentNamePrompt(null);
     try {
-      const resp = await client.createScript(projectId, {
+      const resp = await api.createScript(projectId, {
         title: name,
         format: 'treatment',
         content: { type: 'doc', content: [{ type: 'paragraph' }] },
@@ -903,7 +854,6 @@ const ProjectView = () => {
   const navigateToScript = useCallback((scriptId) => {
     if (!projectId) return;
     const script = scripts.find((s) => s.id === scriptId);
-    if (opensLive(projectId, script)) return;
     if (script?.format === 'treatment') {
       navigate(`/project/${projectId}/treatment/${scriptId}`, { state: { from: `/project/${projectId}` } });
     } else {
@@ -926,8 +876,7 @@ const ProjectView = () => {
         await lf.deleteLinkedFile(pendingDeleteId);
       }
       const deletedTitle = scripts.find((s) => s.id === pendingDeleteId)?.title ?? null;
-      await client.deleteScript(projectId, pendingDeleteId);
-      if (isCloud) useProjectStore.getState().unmarkCloudScript(projectId, pendingDeleteId);
+      await api.deleteScript(projectId, pendingDeleteId);
       forgetLastSessionFor(projectId, pendingDeleteId);
       const remaining = await fetchScripts();
       await fetchFileLinks();
@@ -947,8 +896,6 @@ const ProjectView = () => {
     if (!projectId) return;
     await projectApi.deleteProject(projectId);
     setEmptyPrompt(null);
-    // Back on the Projects list, show the tab this project was on.
-    try { localStorage.setItem('opendraft:projectSource', projectSource); } catch { /* private mode */ }
     showToast(translate('projects:list.deleted'), 'success');
     backToProjects();
   };
@@ -960,14 +907,14 @@ const ProjectView = () => {
         prev.map((s) => (s.id === id ? { ...s, pinned } : s)),
       );
       try {
-        await client.saveScript(projectId, id, { pinned });
+        await api.saveScript(projectId, id, { pinned });
       } catch {
         setScripts((prev) =>
           prev.map((s) => (s.id === id ? { ...s, pinned: !pinned } : s)),
         );
       }
     },
-    [projectId, client],
+    [projectId],
   );
 
   const handleColorScript = useCallback(
@@ -977,12 +924,12 @@ const ProjectView = () => {
         prev.map((s) => (s.id === id ? { ...s, color } : s)),
       );
       try {
-        await client.saveScript(projectId, id, { color });
+        await api.saveScript(projectId, id, { color });
       } catch {
         // silently fail
       }
     },
-    [projectId, client],
+    [projectId],
   );
 
   const handleRenameScript = useCallback(
@@ -993,13 +940,11 @@ const ProjectView = () => {
         list.map((s) => (s.id === id ? { ...s, title } : s)),
       );
       try {
-        await client.saveScript(projectId, id, { title });
+        await api.saveScript(projectId, id, { title });
         // In a project folder the file follows the new title.
         await fetchFileLinks();
       } catch (err) {
-        // Roll back on failure and surface the reason — silently swallowing
-        // here is what made "rename doesn't work" so confusing in the cloud
-        // case.
+        // Restore the title on failure and surface the reason.
         if (prev) {
           setScripts((list) =>
             list.map((s) => (s.id === id ? { ...s, title: prev.title } : s)),
@@ -1011,14 +956,14 @@ const ProjectView = () => {
         );
       }
     },
-    [projectId, scripts, client, fetchFileLinks],
+    [projectId, scripts, fetchFileLinks],
   );
 
   const handleDuplicateScript = useCallback(
     async (id) => {
       if (!projectId) return;
       try {
-        await client.duplicateScript(projectId, id);
+        await api.duplicateScript(projectId, id);
         await fetchScripts();
         await fetchFileLinks();
         showToast(translate('projects:view.duplicated'), 'success');
@@ -1029,14 +974,14 @@ const ProjectView = () => {
         );
       }
     },
-    [projectId, fetchScripts, fetchFileLinks, client],
+    [projectId, fetchScripts, fetchFileLinks],
   );
 
   const handleExportScript = useCallback(
     async (id, format) => {
       if (!projectId) return;
       try {
-        const resp = await client.getScript(projectId, id);
+        const resp = await api.getScript(projectId, id);
         const saved = resp.content ;
         if (format === 'fountain') {
           // Pending suggestions stay out of every file but .odraft (editor/suggestions).
@@ -1063,7 +1008,7 @@ const ProjectView = () => {
         );
       }
     },
-    [projectId, client],
+    [projectId],
   );
 
   const handleScriptDragEnd = useCallback(
@@ -1083,14 +1028,14 @@ const ProjectView = () => {
       const updated = reordered.map((s, i) => ({ ...s, sort_order: i }));
       setScripts(updated);
 
-      client
+      api
         .reorderScripts(
           projectId,
           updated.map((s) => ({ id: s.id, sort_order: s.sort_order })),
         )
         .catch(() => {});
     },
-    [projectId, allSortedScripts, client],
+    [projectId, allSortedScripts],
   );
 
   // Several scripts in one ZIP (BatchExportDialog), or straight away with a preset. Treatments are not scripts to print.
@@ -1120,7 +1065,7 @@ const ProjectView = () => {
       return;
     }
     try {
-      const { scriptId } = await importBatchItem(single, projectId, (id, data) => client.createScript(id, data), true);
+      const { scriptId } = await importBatchItem(single, projectId, (id, data) => api.createScript(id, data), true);
       await fetchScripts();
       navigate(`/project/${projectId}/edit/${scriptId}`, { state: { from: `/project/${projectId}` } });
     } catch (err) {
@@ -1154,7 +1099,7 @@ const ProjectView = () => {
   /** Export the whole project as a zip: the header button and File both run this. */
   const handleExportProject = () => {
     if (!projectId) return;
-    exportProjectAsZip(projectId, client)
+    exportProjectAsZip(projectId, api)
       .then(({ saved, assetsOmitted, missingAssets }) => {
         if (!saved) return;
         if (assetsOmitted) {
@@ -1170,12 +1115,6 @@ const ProjectView = () => {
 
   // This project's commands at the end of File, the same as the header's buttons.
   const projectFileItems = [
-    ...(!sharedProject && onlineServicesEnabled() ? [{
-      icon: <FaLink />,
-      label: translate('menu:file.importFromLink'),
-      action: () => setBatchImport({ files: [], links: true }),
-      disabled: !projectId || loading,
-    }] : []),
     {
       icon: <FaFileArchive />,
       label: translate('menu:file.exportProjectZip'),
@@ -1201,18 +1140,18 @@ const ProjectView = () => {
       action: () => setSeriesReportsOpen(true),
       disabled: loading,
     }] : []),
-    ...(!sharedProject && renameScripts.length > 0 ? [{
+    ...(renameScripts.length > 0 ? [{
       icon: <FaExchangeAlt />,
       label: translate('menu:file.renameAcrossScripts'),
       action: () => setRenameOpen(true),
       disabled: loading,
     }] : []),
-    ...(!sharedProject ? [{
+    {
       icon: <FaInfoCircle />,
       label: translate('menu:file.projectProperties'),
       action: () => setShowProperties(true),
       disabled: !project,
-    }] : []),
+    },
   ];
 
   if (loading) {
@@ -1263,8 +1202,8 @@ const ProjectView = () => {
           ) : (
             <h1
               className="project-view-title"
-              onDoubleClick={() => { if (sharedProject) return; setEditProjectName(project?.name || ''); setEditingProjectName(true); }}
-              title={sharedProject ? undefined : t('list.doubleClickRename')}
+              onDoubleClick={() => { setEditProjectName(project?.name || ''); setEditingProjectName(true); }}
+              title={t('list.doubleClickRename')}
             >
               {project?.name || projectId}
             </h1>
@@ -1278,19 +1217,6 @@ const ProjectView = () => {
               <span>{t('list.created', { date: formatDate(project.created_at) })}</span>
               <span className="project-card-dot">&middot;</span>
               <span>{t('list.modified', { date: formatDate(project.updated_at) })}</span>
-              {sharedInfo && (
-                <>
-                  <span className="project-card-dot">&middot;</span>
-                  <span
-                    className="source-badge source-badge--shared"
-                    title={t('list.sharedTitle', { name: sharedInfo.owner_name, role: t(`list.sharedRole.${sharedInfo.role}`) })}
-                  >
-                    <FaUserFriends /> <bdi>{t('list.sharedBadge', { name: sharedInfo.owner_name })}</bdi>
-                    <span className="project-card-dot">&middot;</span>
-                    {t(`list.sharedRole.${sharedInfo.role}`)}
-                  </span>
-                </>
-              )}
               {canLinkFiles && projectFolder && (
                 <>
                   <span className="project-card-dot">&middot;</span>
@@ -1324,7 +1250,7 @@ const ProjectView = () => {
               {t('seriesReports.open')}
             </button>
           )}
-          {!sharedProject && renameScripts.length > 0 && (
+          {renameScripts.length > 0 && (
             <button className="project-action-btn" onClick={() => setRenameOpen(true)}>
               {t('projectRename.open')}
             </button>
@@ -1338,20 +1264,18 @@ const ProjectView = () => {
               {t('view.storage')}
             </button>
           )}
-          {!sharedProject && (
-            <button
-              className="project-action-btn"
-              onClick={() => setShowProperties(true)}
-            >
-              {t('view.properties')}
-            </button>
-          )}
+          <button
+            className="project-action-btn"
+            onClick={() => setShowProperties(true)}
+          >
+            {t('view.properties')}
+          </button>
         </div>
       </div>
 
       {/* Tabs */}
       <div className="project-view-tabs">
-        {(['scripts', 'assets', 'versions', ...(sharedProject ? [] : ['submissions'])] ).map((tab) => (
+        {(['scripts', 'assets', 'versions', 'submissions'] ).map((tab) => (
           <button
             key={tab}
             className={`project-tab ${activeTab === tab ? 'active' : ''}`}
@@ -1372,20 +1296,16 @@ const ProjectView = () => {
         {activeTab === 'scripts' && (
           <div className="project-scripts-tab">
             <div className="project-scripts-actions">
-              {!sharedProject && (
-                <>
-                  <NewDocumentButton
-                    onCreateScreenplay={handleCreateScript}
-                    onCreateTreatment={handleCreateTreatment}
-                  />
-                  <button
-                    className="project-action-btn"
-                    onClick={() => { void handleImportScript(); }}
-                  >
-                    {t('common:import')}
-                  </button>
-                </>
-              )}
+              <NewDocumentButton
+                onCreateScreenplay={handleCreateScript}
+                onCreateTreatment={handleCreateTreatment}
+              />
+              <button
+                className="project-action-btn"
+                onClick={() => { void handleImportScript(); }}
+              >
+                {t('common:import')}
+              </button>
               <Select
                 className="sort-select"
                 value={scriptSortKey}
@@ -1441,13 +1361,11 @@ const ProjectView = () => {
                           <ScriptCard
                             key={script.id}
                             script={script}
-                            source={projectSource}
                             sortKey={scriptSortKey}
                             onNavigate={navigateToScript}
                             onPin={handlePinScript}
                             onRename={handleRenameScript}
                             onDuplicate={handleDuplicateScript}
-                            readOnly={sharedProject}
                             onExport={handleExportScript}
                             onDelete={handleDeleteScript}
                             formatDate={formatDate}
@@ -1472,13 +1390,11 @@ const ProjectView = () => {
                           <ScriptCard
                             key={script.id}
                             script={script}
-                            source={projectSource}
                             sortKey={scriptSortKey}
                             onNavigate={navigateToScript}
                             onPin={handlePinScript}
                             onRename={handleRenameScript}
                             onDuplicate={handleDuplicateScript}
-                            readOnly={sharedProject}
                             onExport={handleExportScript}
                             onDelete={handleDeleteScript}
                             formatDate={formatDate}
@@ -1511,7 +1427,6 @@ const ProjectView = () => {
                           <SortableScriptRow
                             key={script.id}
                             script={script}
-                            source={projectSource}
                             sortKey={scriptSortKey}
                             onNavigate={navigateToScript}
                             onPin={handlePinScript}
@@ -1519,7 +1434,6 @@ const ProjectView = () => {
                             onDelete={handleDeleteScript}
                             onRename={handleRenameScript}
                             onDuplicate={handleDuplicateScript}
-                            readOnly={sharedProject}
                             onExport={handleExportScript}
                             formatDate={formatDate}
                             formatSize={formatSize}
@@ -1544,7 +1458,6 @@ const ProjectView = () => {
                           <SortableScriptRow
                             key={script.id}
                             script={script}
-                            source={projectSource}
                             sortKey={scriptSortKey}
                             onNavigate={navigateToScript}
                             onPin={handlePinScript}
@@ -1552,7 +1465,6 @@ const ProjectView = () => {
                             onDelete={handleDeleteScript}
                             onRename={handleRenameScript}
                             onDuplicate={handleDuplicateScript}
-                            readOnly={sharedProject}
                             onExport={handleExportScript}
                             formatDate={formatDate}
                             formatSize={formatSize}
@@ -1574,12 +1486,10 @@ const ProjectView = () => {
           <AssetManager
             projectId={projectId}
             embedded
-            canUpload={!sharedInfo || sharedInfo.role === 'editor'}
-            canDelete={!sharedInfo}
           />
         )}
 
-        {activeTab === 'submissions' && project && !sharedProject && (
+        {activeTab === 'submissions' && project && (
           <SubmissionTracker key={`${project.id}:${propertiesSaves}`} project={project} onSaved={setProject} />
         )}
 
@@ -1654,7 +1564,6 @@ const ProjectView = () => {
       {emptyPrompt && project && (
         <DeleteEmptyProjectDialog
           projectName={project.name}
-          source={projectSource}
           deletedScriptTitle={emptyPrompt.deletedTitle}
           versionCount={versions.length}
           folderPath={projectFolder}
@@ -1675,7 +1584,6 @@ const ProjectView = () => {
               <p>
                 {t('view.deleteScriptConfirm')}
               </p>
-              {isCloud && <p>{translate('toolbar:status.save.cloudDeleteCopies')}</p>}
               {fileLinks[pendingDeleteId] && (
                 <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13 }}>
                   <input
@@ -1716,7 +1624,7 @@ const ProjectView = () => {
         <BatchExportDialog
           projectName={project?.name ?? ''}
           scripts={exportableScripts}
-          readScript={(scriptId) => client.getScript(projectId, scriptId)}
+          readScript={(scriptId) => api.getScript(projectId, scriptId)}
           runPreset={batchExport.preset}
           onClose={() => setBatchExport(null)}
         />
@@ -1726,8 +1634,7 @@ const ProjectView = () => {
         <BatchImportDialog
           projectId={projectId}
           initial={batchImport.files}
-          startWithLinks={batchImport.links}
-          createScript={(id, data) => client.createScript(id, data)}
+          createScript={(id, data) => api.createScript(id, data)}
           onImported={() => { void fetchScripts(); }}
           onOpenScript={(scriptId) => {
             setBatchImport(null);
@@ -1750,16 +1657,13 @@ const ProjectView = () => {
         <ProjectRenameDialog
           scripts={renameScripts}
           readScript={readForRename}
-          saveScript={(scriptId, content) => client.saveScript(projectId, scriptId, { content })}
+          saveScript={(scriptId, content) => api.saveScript(projectId, scriptId, { content })}
           locations={{
             list: () => api.listLocations(projectId),
             update: (id, patch) => api.updateLocation(projectId, id, patch),
           }}
-          isLive={isLiveScript}
           isOpen={(scriptId) => scriptOpenAnywhere(projectId, scriptId)}
-          // In the apps, versions are kept on the device, where a cloud
-          // project's scripts are not: checking it in would keep nothing.
-          checkin={isCloud && !isWeb() ? undefined : (message) => api.checkin(projectId, message)}
+          checkin={(message) => api.checkin(projectId, message)}
           onRenamed={() => { void fetchScripts(); void fetchVersions(); }}
           onClose={() => setRenameOpen(false)}
         />

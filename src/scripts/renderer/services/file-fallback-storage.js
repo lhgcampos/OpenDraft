@@ -262,7 +262,6 @@ export async function createFileFallbackStorage() {
   }));
 
   return {
-    getDemoInfo: async () => ({ demo: false, message: null }),
 
     // ── Projects ──────────────────────────────────────────────────────
 
@@ -470,20 +469,6 @@ export async function createFileFallbackStorage() {
     deleteVersion: async () => {
       throw new Error('Versioning is not available in file-fallback mode');
     },
-
-    // ── Collaboration (network-only) ─────────────────────────────────
-
-    createCollabInvite: async () => {
-      throw new Error('Collaboration requires the project library');
-    },
-    validateCollabSession: async () => {
-      throw new Error('Collaboration requires the project library');
-    },
-    listCollabSessions: async () => [],
-    // i18n-ignore status payload returned by the storage layer, never shown
-    revokeCollabSession: async () => ({ message: 'ok' }),
-    // i18n-ignore status payload returned by the storage layer, never shown
-    revokeAllCollabSessions: async () => ({ message: 'ok' }),
 
     // ── Assets ────────────────────────────────────────────────────────
 

@@ -1,31 +1,9 @@
-import { onlineServicesEnabled } from '../services/onlinePolicy.js';
-/**
- * OpenFile — unified Open dialog replacing the separate Open-from-Project and
- * Open-from-Cloud dialogs.
- *
- * On the desktop / mobile app:
- *   - Source toggle at the top (This device / OpenDraft Cloud).
- *   - "This device" reads via `api` which is swapped to the project library.
- *   - "OpenDraft Cloud" reads via `cloudApi` (HTTP + auth).
- * In the browser:
- *   - No toggle — everything on the web is cloud-backed. We always go through
- *     `cloudApi` since that's the only real source.
- *
- * Also adds:
- *   - Search box that filters both project and script titles.
- *   - Sort options: name A-Z / Z-A, updated recent first / oldest first,
- *     created recent first.
- */
-
 import React, { useEffect, useMemo, useState } from 'react';
 import { ModalOverlay } from './ModalOverlay.jsx';
 import { useTranslation } from 'react-i18next';
 import { compareText, formatDate } from '../i18n/format.js';
-import { FaChevronRight, FaCloud, FaDesktop, FaSearch, FaThLarge } from 'react-icons/fa';
+import { FaChevronRight, FaSearch, FaThLarge } from 'react-icons/fa';
 import { api } from '../services/api.js';
-import { cloudApi } from '../services/cloudApi.js';
-import { isWeb } from '../services/platform.js';
-import { useSettingsStore } from '../stores/settingsStore.js';
 
 import Select from './Select.jsx';
 
@@ -48,9 +26,6 @@ function compareScripts(a, b, sort) {
   }
 }
 
-/** Web is always cloud. Desktop/mobile apps let the user pick. */
-const WEB_ONLY_CLOUD = isWeb();
-
 const OpenFile = ({ onOpen, onClose, onManageProjects, onManageProject }) => {
   const { t } = useTranslation(['projects', 'common']);
 
@@ -65,13 +40,6 @@ const OpenFile = ({ onOpen, onClose, onManageProjects, onManageProject }) => {
     }
   };
 
-  // Only treat the user as signed in once the token has been verified against
-  // the server this session. A stale localStorage token shouldn't let us hit
-  // the cloud API — the request would fail anyway.
-  const accessToken = useSettingsStore((s) => s.collabAuth.accessToken);
-  const authVerified = useSettingsStore((s) => s.authVerified);
-  const signedIn = Boolean(accessToken && authVerified);
-  const [source, setSource] = useState(WEB_ONLY_CLOUD ? 'cloud' : 'local');
   const [groups, setGroups] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -84,29 +52,13 @@ const OpenFile = ({ onOpen, onClose, onManageProjects, onManageProject }) => {
     setError('');
     setGroups([]);
 
-    if (source === 'cloud' && !signedIn) {
-      setLoading(false);
-      // On the web, cloud is the only storage source. If the user isn't
-      // signed in, pop the login dialog immediately instead of showing a
-      // "please sign in" empty state — there's nowhere else they could go.
-      // On the app (Tauri), the empty state is useful because the user can
-      // switch to the "This device" tab.
-      if (WEB_ONLY_CLOUD) {
-        try {
-          window.dispatchEvent(new CustomEvent('opendraft:auth-required'));
-        } catch { /* no-op */ }
-      }
-      return () => { cancelled = true; };
-    }
-
     (async () => {
       try {
-        const client = source === 'cloud' ? cloudApi : api;
-        const projects = await client.listProjects();
+        const projects = await api.listProjects();
         const all = await Promise.all(
           projects.map(async (project) => {
             try {
-              const scripts = await client.listScripts(project.id);
+              const scripts = await api.listScripts(project.id);
               return { project, scripts };
             } catch {
               return { project, scripts: [] };
@@ -124,7 +76,7 @@ const OpenFile = ({ onOpen, onClose, onManageProjects, onManageProject }) => {
     })();
 
     return () => { cancelled = true; };
-  }, [source, signedIn]);
+  }, []);
 
   const visibleGroups = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -155,29 +107,6 @@ const OpenFile = ({ onOpen, onClose, onManageProjects, onManageProject }) => {
         <div className="dialog-header">{t('common:open')}</div>
 
         <div className="open-file-controls">
-          {onlineServicesEnabled() && !WEB_ONLY_CLOUD && (
-            <div className="open-file-source-tabs" role="tablist">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={source === 'local'}
-                className={`open-file-source-tab ${source === 'local' ? 'active' : ''}`}
-                onClick={() => setSource('local')}
-              >
-                <FaDesktop /> {t('open.thisDevice')}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={source === 'cloud'}
-                className={`open-file-source-tab ${source === 'cloud' ? 'active' : ''}`}
-                onClick={() => setSource('cloud')}
-              >
-                <FaCloud /> {/* i18n-ignore: product name */}OpenDraft Cloud
-              </button>
-            </div>
-          )}
-
           <div className="open-file-search-row">
             <div className="open-file-search">
               <FaSearch className="open-file-search-icon" aria-hidden="true" />
@@ -206,11 +135,7 @@ const OpenFile = ({ onOpen, onClose, onManageProjects, onManageProject }) => {
           className="dialog-body"
           style={{ maxHeight: 440, overflow: 'auto', padding: '8px 16px 16px' }}
         >
-          {source === 'cloud' && !signedIn ? (
-            <div className="open-file-empty">
-              {t('open.signInPrompt')}
-            </div>
-          ) : loading ? (
+          {loading ? (
             <div className="open-file-empty">{t('common:loading')}</div>
           ) : error ? (
             <div className="open-file-error">{error}</div>
@@ -218,9 +143,7 @@ const OpenFile = ({ onOpen, onClose, onManageProjects, onManageProject }) => {
             <div className="open-file-empty">
               {query
                 ? t('open.noMatch', { query })
-                : source === 'cloud'
-                  ? t('open.emptyCloud')
-                  : t('open.emptyLocal')}
+                : t('open.emptyLocal')}
             </div>
           ) : (
             visibleGroups.map((g) => (
@@ -231,7 +154,7 @@ const OpenFile = ({ onOpen, onClose, onManageProjects, onManageProject }) => {
                     <button
                       type="button"
                       className="open-project-manage"
-                      onClick={() => onManageProject(g.project, source)}
+                      onClick={() => onManageProject(g.project)}
                       title={t('open.manageProjectTitle', { name: g.project.name })}
                     >
                       {t('open.manage')} <FaChevronRight aria-hidden="true" />
@@ -242,7 +165,7 @@ const OpenFile = ({ onOpen, onClose, onManageProjects, onManageProject }) => {
                   <div
                     key={s.id}
                     className="open-project-item"
-                    onClick={() => onOpen(g.project.id, g.project, s.id, s.title, source)}
+                    onClick={() => onOpen(g.project.id, g.project, s.id, s.title)}
                   >
                     <span className="open-project-name">{s.title}</span>
                     <span className="open-project-date">
@@ -262,7 +185,7 @@ const OpenFile = ({ onOpen, onClose, onManageProjects, onManageProject }) => {
               <button
                 type="button"
                 className="open-file-manage-link"
-                onClick={() => onManageProjects(source)}
+                onClick={onManageProjects}
               >
                 <FaThLarge aria-hidden="true" /> {t('open.manageProjects')}
               </button>

@@ -1,5 +1,4 @@
 import { extensionOf, importFormatLabel, isBinaryImportExtension, parseScreenplayImport } from './importScreenplay.js';
-import { quotaKind } from '../services/api.js';
 
 
 /** PDF and RTF keep only where each line sits, so the writer checks how they were read. */
@@ -117,24 +116,4 @@ export function batchCounts(items) {
     pending: count('waiting', 'importing'),
     skipped: count('skipped'),
   };
-}
-
-/**
- * Why an item failed, in words for the writer, and whether the rest of the
- * queue should stop too. A full cloud (402: files or storage) refuses every
- * file after it the same way, so they are not sent; the client has already
- * shown its dialog, and the server's own sentence says which limit was reached.
- */
-export function batchFailure(err) {
-  const kind = quotaKind(err);
-  if (kind) {
-    const detail = ((err ).body )?.detail;
-    return {
-      message: typeof detail?.message === 'string' ? detail.message : (err ).message,
-      // The account's file count or storage refuses every file after this one;
-      // an upload-size limit refuses only this file.
-      stopsQueue: kind !== 'upload',
-    };
-  }
-  return { message: err instanceof Error ? err.message : String(err), stopsQueue: false };
 }

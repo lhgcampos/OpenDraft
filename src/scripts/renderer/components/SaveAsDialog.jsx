@@ -1,11 +1,8 @@
-import { onlineServicesEnabled } from '../services/onlinePolicy.js';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { ModalOverlay } from './ModalOverlay.jsx';
-import { FaCloud, FaDesktop, FaPlus } from 'react-icons/fa';
+import { FaPlus } from 'react-icons/fa';
 import { Trans, useTranslation } from 'react-i18next';
 import { api } from '../services/api.js';
-import { cloudApi } from '../services/cloudApi.js';
-import { isWeb } from '../services/platform.js';
 
 import { useSettingsStore } from '../stores/settingsStore.js';
 import { useEditorStore } from '../stores/editorStore.js';
@@ -23,9 +20,6 @@ function saveLastProjectName(name) {
   try { localStorage.setItem(LAST_PROJECT_KEY, name); } catch { /* noop */ }
 }
 
-
-/** Web is always cloud-backed; the device/cloud toggle would be misleading. */
-const WEB_ONLY_CLOUD = isWeb();
 
 /** Banner shown when the user is saving a document that came from an external
  *  file (FDX, Fountain, DOCX, etc.). Clarifies that the save goes into
@@ -59,7 +53,6 @@ const ImportedSourceNotice = () => {
 const SaveAsDialog = ({
   defaultProjectName,
   defaultFileName,
-  defaultDestination,
   onSaved,
   onProjectReady,
   onClose,
@@ -73,38 +66,15 @@ const SaveAsDialog = ({
   const [error, setError] = useState('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [isTyping, setIsTyping] = useState(false);  // true when user is actively typing to filter
-  const [destination, setDestination] = useState(
-    !onlineServicesEnabled() ? 'local' : WEB_ONLY_CLOUD ? 'cloud' : (defaultDestination ?? 'local'),
-  );
   const fileInputRef = useRef(null);
   const comboRef = useRef(null);
   const inputRef = useRef(null);
 
-  // Re-fetch projects when the signed-in user changes. The dialog can open
-  // while the user is anonymous (we got a 401 on the initial listProjects),
-  // AuthGate then prompts a sign-in, and when the token lands we want to
-  // reload the list so a subsequent save doesn't hit 409 on a project the
-  // user actually already owns.
-  const accessToken = useSettingsStore((s) => s.collabAuth.accessToken);
-  const authVerified = useSettingsStore((s) => s.authVerified);
-  const signedIn = Boolean(accessToken && authVerified);
-
-  // Load projects and pick the best default project name. Re-runs when the
-  // destination tab flips so cloud projects appear when the user switches to
-  // the Cloud tab and vice versa.
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        // Cloud listing requires a verified login. Without one, just leave the
-        // projects list empty and let the user sign in via the warning banner;
-        // a fallback to local would silently mis-route a "Save to Cloud".
-        if (destination === 'cloud' && !signedIn) {
-          if (!cancelled) setProjects([]);
-          return;
-        }
-        const client = destination === 'cloud' ? cloudApi : api;
-        const list = await client.listProjects();
+        const list = await api.listProjects();
         if (cancelled) return;
         setProjects(list);
 
@@ -132,7 +102,7 @@ const SaveAsDialog = ({
       }
     })();
     return () => { cancelled = true; };
-  }, [defaultProjectName, accessToken, destination, signedIn]);
+  }, [defaultProjectName]);
 
   // Focus the file name input once the project name has been auto-populated
   // by the projects-list load. Two guards:
@@ -234,24 +204,10 @@ const SaveAsDialog = ({
     const trimmedFile = fileName.trim();
     if (!trimmedProject || !trimmedFile) return;
 
-    if (destination === 'cloud' && !signedIn) {
-      // AuthGate handles dispatching the login dialog. The user can re-click
-      // Save once they're back; the projects list will refresh automatically
-      // via the auth-token effect dependency.
-      window.dispatchEvent(new CustomEvent('opendraft:auth-required'));
-      return;
-    }
-
     setSaving(true);
     setError('');
 
-    const client = destination === 'cloud' ? cloudApi : api;
-
     try {
-      // Create or find existing project. The cached `projects` list can be
-      // stale (e.g. empty because an earlier listProjects returned 401 before
-      // sign-in), so if create fails with 409 we refetch and look up the
-      // conflicting project instead of giving up.
       let project;
       const cached = projects.find(
         (p) => p.name.toLowerCase() === trimmedProject.toLowerCase()
@@ -263,28 +219,26 @@ const SaveAsDialog = ({
           // With a projects folder set in Settings, a new local project is
           // kept in a folder of its own there, like one made from the
           // project list (issue #135).
-          const lf = destination === 'local' ? await import('../services/linkedFiles.js') : null;
-          const folder = lf?.defaultFolderFor(trimmedProject) ?? null;
-          if (lf && folder) {
+          const lf = await import('../services/linkedFiles.js');
+          const folder = lf.defaultFolderFor(trimmedProject) ?? null;
+          if (folder) {
             project = (await lf.createProjectInFolder(
               trimmedProject, folder, lf.projectFileFormat(null),
             )).project;
           } else {
-            project = await client.createProject(trimmedProject);
+            project = await api.createProject(trimmedProject);
           }
         } catch (err) {
           if (err?.status === 409) {
-            const fresh = await client.listProjects().catch(() => [] );
+            const fresh = await api.listProjects().catch(() => [] );
             setProjects(fresh);
             project = fresh.find(
               (p) => p.name.toLowerCase() === trimmedProject.toLowerCase(),
             );
           }
           if (!project) {
-            if (!(err )?.handled) {
-              const msg = err instanceof Error ? err.message : String(err);
-              setError(t('saveAs.createFailed', { error: msg }));
-            }
+            const msg = err instanceof Error ? err.message : String(err);
+            setError(t('saveAs.createFailed', { error: msg }));
             setSaving(false);
             return;
           }
@@ -296,7 +250,7 @@ const SaveAsDialog = ({
       // save: unpromoted images still resolve locally.
       if (onProjectReady) {
         try {
-          await onProjectReady(project.id, destination);
+          await onProjectReady(project.id);
         } catch (err) {
           console.warn('[save-as] could not move images into the project:', err);
         }
@@ -304,19 +258,15 @@ const SaveAsDialog = ({
 
       // Create script in the project
       const content = buildContent();
-      const scriptResp = await client.createScript(project.id, {
+      const scriptResp = await api.createScript(project.id, {
         title: trimmedFile,
         content: content || undefined,
       });
 
       saveLastProjectName(trimmedProject);
-      onSaved(project.id, trimmedProject, scriptResp.meta.id, trimmedFile, destination);
+      onSaved(project.id, trimmedProject, scriptResp.meta.id, trimmedFile);
     } catch (err) {
-      // AuthGate / QuotaExceededDialog already showed a dialog for these —
-      // don't duplicate the raw message inline.
-      if (!(err )?.handled) {
-        setError(err instanceof Error ? err.message : t('saveAs.saveFailed'));
-      }
+      setError(err instanceof Error ? err.message : t('saveAs.saveFailed'));
       setSaving(false);
     }
   };
@@ -343,36 +293,6 @@ const SaveAsDialog = ({
         <div className="dialog-body">
           <ImportedSourceNotice />
 
-          {onlineServicesEnabled() && !WEB_ONLY_CLOUD && (
-            <div className="dialog-row" style={{ marginBottom: 12 }}>
-              <label>{t('saveAs.saveTo')}</label>
-              <div className="open-file-source-tabs" role="tablist">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={destination === 'local'}
-                  className={`open-file-source-tab ${destination === 'local' ? 'active' : ''}`}
-                  onClick={() => setDestination('local')}
-                >
-                  <FaDesktop /> {t('saveAs.thisDevice')}
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={destination === 'cloud'}
-                  className={`open-file-source-tab ${destination === 'cloud' ? 'active' : ''}`}
-                  onClick={() => setDestination('cloud')}
-                >
-                  <FaCloud /> {/* i18n-ignore: product name */}OpenDraft Cloud
-                </button>
-              </div>
-              {destination === 'cloud' && !signedIn && (
-                <div style={{ fontSize: 12, color: '#ff9966', marginTop: 6 }}>
-                  {t('saveAs.signInHint')}
-                </div>
-              )}
-            </div>
-          )}
           <div className="dialog-row">
             <label>{t('saveAs.project')}</label>
             <div ref={comboRef} style={{ position: 'relative' }}>
@@ -486,7 +406,7 @@ const SaveAsDialog = ({
               )}
               {isNewProject && (
                 <div style={{ fontSize: 12, color: 'var(--fd-text-muted)', marginTop: 6 }}>
-                  {destination === 'local' && defaultProjectFolder
+                  {defaultProjectFolder
                     ? t('saveAs.newProjectInFolder', { name: trimmedProjectName, folder: defaultProjectFolder })
                     : t('saveAs.newProjectNote', { name: trimmedProjectName })}
                 </div>
@@ -515,7 +435,7 @@ const SaveAsDialog = ({
           >
             {saving
               ? t('saveAs.saving')
-              : destination === 'cloud' ? t('saveAs.saveToCloud') : t('common:save')}
+              : t('common:save')}
           </button>
         </div>
       </div>

@@ -28,7 +28,7 @@ fixture = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixture)
 
 # Add-ons shows because the core ships opt-in add-ons (Dictation, AI Assistant).
-PANES = ["general", "saving", "writing", "export", "account", "addons", "advanced"]
+PANES = ["general", "saving", "writing", "export", "addons"]
 
 # Every label the tests look for, read from the app's own English strings so a
 # copy change does not break the suite. [key, options] pairs.
@@ -52,38 +52,11 @@ LABELS = {
     "useSystem": ["settings:voice.useSystemComputer"],
     "viaPdf": ["settings:printing.viaPdf"],
     "exactHighlights": ["settings:wordExport.exactHighlights"],
-    "expiry30m": ["settings:invite.expiryMinutes", {"count": 30}],
-    "expiry7d": ["settings:invite.expiryDays", {"count": 7}],
-    "signIn": ["settings:auth.signIn"],
-    "createAccount": ["settings:auth.createAccount"],
-    "accountTitle": ["settings:account.title"],
-    "thisDevice": ["settings:account.devices.thisDevice"],
-    "revoke": ["settings:account.devices.revoke"],
-    "deleteOpen": ["settings:account.delete.open"],
-    "deleteConfirm": ["settings:account.delete.confirm"],
-    "cancel": ["common:cancel"],
-    "on": ["common:on"],
-    "off": ["common:off"],
-    "twoFactorOn": ["settings:account.twoFactorOnToast"],
-    "urlInvalid": ["settings:collabServer.urlInvalid"],
-    "urlSaved": ["settings:collabServer.urlSaved"],
-    "cloudInvalid": ["settings:cloud.urlInvalid"],
-    "cloudSaved": ["settings:cloud.urlSaved"],
-    "save": ["common:save"],
     "turnOn": ["settings:addOns.turnOn"],
     "settingsMenu": ["menu:tools.systemSettings"],
     "insertMacro": ["menu:edit.insertMacro"],
     "manageMacros": ["menu:edit.manageMacros"],
 }
-
-USER = {
-    "id": "u-test",
-    "email": "writer@example.test",
-    "displayName": "Test Writer",
-    "emailVerified": True,
-    "twoFactorEnabled": False,
-}
-
 
 class SettingsPage(unittest.TestCase):
     setUp = fixture.MenuKeyboard.setUp
@@ -202,10 +175,11 @@ class SettingsPage(unittest.TestCase):
             self.page.evaluate("h => { location.hash = h; }", p)
             self.expect_pane(p)
         self.reload()
-        self.expect_pane("advanced")
+        self.expect_pane("addons")
         # Old links still land on the pane that now holds them.
         for old, new in [("macros", "writing"), ("smarttype", "writing"),
-                         ("backups", "saving"), ("nonsense", "general")]:
+                         ("backups", "saving"), ("account", "general"),
+                         ("advanced", "general"), ("nonsense", "general")]:
             self.page.goto(f"{start.rstrip('/')}/settings#{old}")
             expect(self.page.locator(".settings-pane-title")).to_have_text(self.L[new])
             expect(self.nav(new)).to_have_attribute("aria-current", "page")
@@ -230,10 +204,6 @@ class SettingsPage(unittest.TestCase):
         expect(self.nav("writing")).to_be_visible()
         search.press("Enter")
         self.expect_pane("writing")
-        search.fill("PASSWORD")  # case does not matter
-        expect(self.nav("account")).to_be_visible()
-        search.press("Enter")
-        self.expect_pane("account")
         search.fill("zzzz-not-a-setting")
         expect(self.page.locator(".settings-nav-empty")).to_be_visible()
         expect(self.page.locator(".settings-nav-item")).to_have_count(0)
@@ -391,101 +361,6 @@ class SettingsPage(unittest.TestCase):
 
     # ── Account & Sharing ──
 
-    def test_signed_out_account_tabs_and_invite_expiry(self):
-        self.settings("#account")
-        content = self.page.locator(".settings-content")
-        expect(content.locator(".settings-auth-tabs")).to_be_visible()
-        tabs = content.locator(".settings-auth-tabs")
-        tabs.get_by_role("button", name=self.L["createAccount"], exact=True).click()
-        expect(content.locator('input[type="password"]')).to_have_count(2)  # password + confirm
-        tabs.get_by_role("button", name=self.L["signIn"], exact=True).click()
-        expect(content.locator('input[type="password"]')).to_have_count(1)
-        # Signed out: no security block and no delete button.
-        expect(content.get_by_text(self.L["accountTitle"], exact=True)).to_have_count(0)
-        expect(content.get_by_role("button", name=self.L["deleteOpen"])).to_have_count(0)
-        expiry = self.page.locator("#settings-invite-expiry")
-        for label, hours in [(self.L["expiry7d"], "168"), (self.L["expiry30m"], "0.5")]:
-            self.choose(expiry, label)
-            self.assertEqual(self.stored("opendraft:defaultInviteExpiry"), hours)
-            self.reload()
-            expect(self.page.locator("#settings-invite-expiry")).to_contain_text(label)
-            # 30 minutes once read back as 0, which still showed as the first option.
-            self.assertEqual(self.setting("defaultInviteExpiry"), float(hours))
-            expiry = self.page.locator("#settings-invite-expiry")
-
-    def signed_in(self):
-        user = dict(USER)
-        calls = []
-
-        def handle(route):
-            path = urlparse(route.request.url).path.removeprefix("/api/auth")
-            calls.append((route.request.method, path))
-            if path == "/config":
-                return route.fulfill(json={"googleEnabled": False,
-                                           "emailVerificationRequired": False,
-                                           "smtpConfigured": True})
-            if path == "/me":
-                return route.fulfill(json=user)
-            if path == "/devices":
-                device = self.page.evaluate("localStorage.getItem('opendraft:deviceId')")
-                return route.fulfill(json={"devices": [
-                    {"deviceId": device or "this", "deviceName": "This browser", "platform": "macOS",
-                     "userAgent": None, "ipAddress": "127.0.0.1", "trusted": True,
-                     "firstSeenAt": "2026-11-01T10:00:00Z", "lastSeenAt": "2026-11-19T10:00:00Z",
-                     "current": True},
-                    {"deviceId": "other", "deviceName": "Old laptop", "platform": "Windows",
-                     "userAgent": None, "ipAddress": None, "trusted": True,
-                     "firstSeenAt": "2026-10-01T10:00:00Z", "lastSeenAt": "2026-10-02T10:00:00Z",
-                     "current": False},
-                ]})
-            if path == "/two-factor":
-                user["twoFactorEnabled"] = json.loads(route.request.post_data or "{}").get("enabled")
-                return route.fulfill(json={"user": user})
-            return route.fulfill(status=404, json={"error": "not mocked"})
-
-        # The backend is the dev server's host on port 8008 (127.0.0.1 or localhost).
-        self.page.route(re.compile(r"^http://(127\.0\.0\.1|localhost):8008/api/auth/"), handle)
-        self.page.evaluate(
-            "u => localStorage.setItem('opendraft:collabAuth', JSON.stringify("
-            "{accessToken:'test-access', refreshToken:'test-refresh', user:u}))",
-            USER,
-        )
-        return calls
-
-    def test_signed_in_account_security_devices_and_delete_last(self):
-        self.L
-        calls = self.signed_in()
-        self.settings("#account")
-        self.reload()  # pick up the stored sign-in
-        content = self.page.locator(".settings-content")
-        expect(content.get_by_text(USER["displayName"], exact=True)).to_be_visible()
-        expect(content.get_by_text(self.L["accountTitle"], exact=True)).to_be_visible()
-        # The device list loads by itself when the pane opens.
-        expect(content.locator(".settings-device-row")).to_have_count(2)
-        expect(content.get_by_text("Old laptop")).to_be_visible()
-        expect(content.get_by_role("button", name=self.L["revoke"])).to_have_count(1)
-        self.assertIn(("GET", "/devices"), calls)
-        # Two-factor switch calls the server and shows the new state.
-        twofa = content.locator(".settings-switch input")
-        expect(twofa).to_be_enabled()
-        twofa.click()  # controlled: it flips once the server answers
-        expect(twofa).to_be_checked()
-        self.toast("success", self.L["twoFactorOn"])
-        expect(content.locator(".settings-switch")).to_contain_text(self.L["on"])
-        self.assertIn(("POST", "/two-factor"), calls)
-        # Delete account is the last thing in the pane, and needs DELETE typed.
-        last = content.locator(".settings-section").last
-        open_delete = last.get_by_role("button", name=self.L["deleteOpen"])
-        expect(open_delete).to_be_visible()
-        open_delete.click()
-        confirm = last.get_by_role("button", name=self.L["deleteConfirm"])
-        expect(confirm).to_be_disabled()
-        last.get_by_placeholder("DELETE").fill("DELETE")
-        expect(confirm).to_be_enabled()
-        last.get_by_role("button", name=self.L["cancel"]).click()
-        expect(confirm).to_have_count(0)
-        self.assertNotIn(("DELETE", "/account"), calls)
-
     # ── Add-ons ──
 
     def test_addons_pane_appears_and_turns_an_add_on_on(self):
@@ -507,40 +382,6 @@ class SettingsPage(unittest.TestCase):
         self.page.get_by_role("searchbox").fill("fixture add")
         expect(self.page.locator(".settings-nav-item")).to_have_count(1)
         expect(self.nav("addons")).to_be_visible()
-
-    # ── Advanced ──
-
-    def test_server_addresses_validate_save_and_persist(self):
-        self.settings("#advanced")
-        collab = self.page.locator("#settings-collab-url")
-        collab_section = self.page.locator(".settings-section").filter(has=collab)
-        collab.fill("http://not-a-websocket")
-        collab_section.get_by_role("button", name=self.L["save"], exact=True).click()
-        self.toast("error", self.L["urlInvalid"])
-        self.assertIsNone(self.stored("opendraft:collabServerUrl"))
-        collab.fill("ws://127.0.0.1:4999")
-        collab.press("Enter")
-        self.toast("success", self.L["urlSaved"])
-        self.assertEqual(self.stored("opendraft:collabServerUrl"), "ws://127.0.0.1:4999")
-
-        cloud = self.page.locator("#settings-cloud-url")
-        cloud_section = self.page.locator(".settings-section").filter(has=cloud)
-        cloud.fill("ftp://nope")
-        cloud_section.get_by_role("button", name=self.L["save"], exact=True).click()
-        self.toast("error", self.L["cloudInvalid"])
-        cloud.fill("http://127.0.0.1:8008/")
-        cloud_section.get_by_role("button", name=self.L["save"], exact=True).click()
-        self.toast("success", self.L["cloudSaved"])
-        self.assertEqual(self.stored("opendraft:cloudApiUrl"), "http://127.0.0.1:8008")
-        self.reload()
-        expect(self.page.locator("#settings-collab-url")).to_have_value("ws://127.0.0.1:4999")
-        expect(self.page.locator("#settings-cloud-url")).to_have_value("http://127.0.0.1:8008")
-        # Clearing the cloud address goes back to the default.
-        self.page.locator("#settings-cloud-url").fill("")
-        self.page.locator(".settings-section").filter(
-            has=self.page.locator("#settings-cloud-url")
-        ).get_by_role("button", name=self.L["save"], exact=True).click()
-        self.assertIsNone(self.stored("opendraft:cloudApiUrl"))
 
     # ── narrow window ──
 

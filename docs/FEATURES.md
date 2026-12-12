@@ -17,7 +17,7 @@ A complete list of features in OpenDraft.
 - **Element Numbering** -- Number any element, not only scene headings: every line of dialogue, every sound effect or shot. The format chooses which elements are numbered, what restarts each count (a scene heading, a new act, any element) and an optional prefix such as FX 1. Shown in the margin on screen, in print, PDF, Word and Final Draft
 - **Podcast format** -- Scripted podcast and audio fiction, with every line of dialogue numbered for the recording session and FX and music cues numbered on their own
 - **Comic Book format** -- Full comic and graphic novel scripts: pages spelled out (PAGE ONE), panels numbered on each page, captions and balloons lettered across the page
-- **Alternates** -- Keep other versions of a line of dialogue or action, or of a whole scene, beside it and switch between them; only the version showing prints and exports. During a live collaboration session the version shown stays editable, but adding, switching or deleting versions waits until the session ends (or you leave it), so two people switching at once cannot duplicate text
+- **Alternates** -- Keep other versions of a line of dialogue or action, or of a whole scene, beside it and switch between them. Printing and export use the active version.
 - **Distraction-free writing** -- Clean, focused interface with minimal chrome
 - **Speed View** -- The page layout without page breaks: one continuous sheet for drafting, while pagination, page count and every export stay unchanged (View → Layout → Speed)
 - **Focus Mode** -- Full screen with panels and menus out of the way, typewriter scrolling, and optional dimming of all but the current element or scene
@@ -60,12 +60,9 @@ A complete list of features in OpenDraft.
 
 **Version History vs Backups:** Version History stores checkpoints *inside* OpenDraft's database and covers a whole project. Backups are ordinary files *outside* the app, one per script -- so they survive even if the database is lost. Use both.
 
-## Collaboration
+## Suggestions
 
-- **Real-time Co-editing** -- Multiple writers editing simultaneously with live cursors and presence
-- **Permissions** -- Invite collaborators with Co-Edit, Suggest or Read Only access; the collaboration server enforces Suggest and Read Only
-- **Suggest Mode** -- Edits proposed rather than made: typed words underlined, deleted words struck through, new lines, joins and type changes marked, each signed by its author, to accept or reject one at a time or all at once. For a collaborator invited to suggest, or for yourself (Tools → Suggest Changes)
-- **Self-hosted** -- Run your own collaboration server for full privacy
+- **Suggest Mode** -- Tools → Suggest Changes marks insertions, deletions, joins and element type changes. Accept or reject them individually or together.
 
 ## Import & Export
 
@@ -130,7 +127,6 @@ A complete list of features in OpenDraft.
 
 - **Plugin Architecture** -- Extend OpenDraft with custom plugins: menu items, panels, routes, editor extensions, and importers, exporters and reports that join the built-in File and Analytics menus
 - **Add-ons** -- Manage bundled and deployed add-ons in Settings → Add-ons. Every add-on, Sidekick included, stays off until you turn it on. The activation dialog explains data sharing and shows any settings.
-- **Open API** -- FastAPI backend with documented endpoints
 
 ### Dictation and screenplay commands
 

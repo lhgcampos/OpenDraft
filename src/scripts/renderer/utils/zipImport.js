@@ -6,100 +6,14 @@
  */
 
 import JSZip from 'jszip';
-import { api, ApiError, dispatchApiEvent } from '../services/api.js';
+import { api, ApiError } from '../services/api.js';
 
-import { cloudApi } from '../services/cloudApi.js';
 
-import { getApiBase } from '../config.js';
-import { useSettingsStore } from '../stores/settingsStore.js';
 
 import { uuid } from './uuid.js';
 import { t } from '../i18n/index.js';
 
 /** The part of `api` the import writes through. */
-
-
-/**
- * Import into the signed-in cloud account rather than this device.
- *
- * Every request is tied to the server and account the import started on: if
- * the writer signs out or switches server part-way, the remaining requests
- * fail instead of landing in another account. Images go up under the fresh id
- * the import chose, through the same idempotent route device sync uses.
- */
-export function cloudZipImportClient() {
-  const base = getApiBase();
-  const userId = useSettingsStore.getState().collabAuth.user?.id;
-  const scope = {
-    base,
-    isCurrent: () => getApiBase() === base && useSettingsStore.getState().collabAuth.user?.id === userId,
-  };
-  return {
-    createProject: (name) => cloudApi.createProject(name),
-    updateProject: (id, data) => cloudApi.updateProject(id, data, scope),
-    deleteProject: (id) => cloudApi.deleteProject(id, scope),
-    createScript: (projectId, data) => cloudApi.createScript(projectId, data, scope),
-    saveScript: (projectId, scriptId, data) => cloudApi.saveScript(projectId, scriptId, data, scope),
-    importAsset: async (projectId, asset) => {
-      try {
-        await cloudApi.putDeviceAsset(projectId, asset.id, asset.bytes, asset.filename, asset.mime_type, scope);
-      } catch (err) {
-        // The device-asset route reports a quota refusal without the dialog
-        // other writes get (device sync shows its own status); show it here.
-        const detail = err instanceof ApiError ? (err.body )?.detail : undefined;
-        if (err instanceof ApiError && err.status === 402 && detail?.error === 'quota_exceeded') {
-          dispatchApiEvent('opendraft:quota-exceeded', detail);
-          throw new ApiError(402, err.body, err.message, true);
-        }
-        throw err;
-      }
-    },
-    checkQuota: async (plan) => {
-      try {
-        await cloudApi.checkAdditions({
-          files: plan.files, bytes: plan.bytes, largest_upload_bytes: plan.largestUpload,
-        }, scope);
-      } catch (err) {
-        // A server from before this check has no such route. Go ahead: it
-        // still checks every script and image as it is written.
-        if (err instanceof ApiError && (err.status === 404 || err.status === 405)) {
-          console.warn('[zipImport] this server cannot check the archive against its limits first', err);
-          return;
-        }
-        throw err;
-      }
-    },
-  };
-}
-
-/** Count what an archive would add, reading each entry's uncompressed size. */
-export async function measureArchive(zip, paths) {
-  const files = groupScriptFiles(paths, 'scripts/').length;
-  let bytes = 0;
-  let largestUpload = 0;
-  const sizeOf = async (path) => {
-    const file = zip.file(path);
-    return file ? (await file.async('uint8array')).byteLength : 0;
-  };
-  for (const path of paths) {
-    if (path.startsWith('scripts/') && !path.slice('scripts/'.length).includes('/')) bytes += await sizeOf(path);
-  }
-  if (zip.file('assets/index.json')) {
-    const index = await readJson(zip, 'assets/index.json').catch(() => []);
-    for (const asset of Array.isArray(index) ? (index ) : []) {
-      if (typeof asset?.path !== 'string') continue;
-      const size = await sizeOf(asset.path);
-      bytes += size;
-      largestUpload = Math.max(largestUpload, size);
-    }
-  }
-  return { files, bytes, largestUpload };
-}
-
-/** A quota refusal: every later script would be refused the same way. */
-function isQuotaRefusal(err) {
-  return err instanceof ApiError && err.status === 402;
-}
 
 
 const META_SUFFIX = '.meta.json';
@@ -235,12 +149,6 @@ export async function importProjectFromZip(
     throw new Error(t('messages:import.zipNoProject'));
   }
 
-  // Turn the whole archive away up front when the account has no room for
-  // it, rather than create a project and stop part-way through.
-  if (typeof client.checkQuota === 'function') {
-    await client.checkQuota(await measureArchive(zip, paths));
-  }
-
   const projectRaw = await readJson(zip, 'project.json');
   const projectData = isRecord(projectRaw) ? projectRaw : {};
   const fallbackName = (isFile ? (input ).name : fileName).replace(/\.zip$/i, '');
@@ -297,9 +205,6 @@ export async function importProjectFromZip(
           idMap.set(asset.id, newId);
         } catch (err) {
           console.warn('[zipImport] could not restore asset', asset.id, err);
-          // Out of storage, or an image over the upload limit: stop the
-          // import rather than bring the project across without its images.
-          if (isQuotaRefusal(err)) throw err;
           assetsFailed++;
         }
       }
@@ -358,9 +263,6 @@ export async function importProjectFromZip(
         }
       } catch (err) {
         console.error('[zipImport] could not create script', s.title, err);
-        // Over the account's quota: stop, and let the caller show why, rather
-        // than leave a project missing every script past the limit.
-        if (isQuotaRefusal(err)) throw err;
         failed.push(s.title);
       }
     }

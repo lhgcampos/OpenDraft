@@ -1,23 +1,8 @@
-import { ModuleMocker } from 'jest-mock';
-const spies = new ModuleMocker(globalThis);
-/**
- * Resolving an image node's attrs for the EXPORTERS.
- *
- * The distinction this file exists to pin: the editor renders an image by
- * putting a URL on an `<img>`, which can open a WebView-internal scheme; the
- * exporters have to get at the bytes, and their only route is `toLoadableUrl`.
- * Handing them a `convertFileSrc` URL looks right and cannot work — on Tauri
- * every fetch goes through a Rust command that answers with a string body typed
- * `application/json`, so no amount of fetching yields image bytes.
- */
-import { describe, it, mock } from 'node:test';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import { expect } from 'expect';
 
 const actual1 = await import("../services/scratchAssets.js");
 const replacement1 = await (() => ({
-  // A backend that CAN produce a synchronous URL — the Tauri case, and the one
-  // that used to win here.
-  getScratchUrlSync: (id) => `tauri://localhost/scratch/${id}.png`,
   getScratchObjectUrl: async () => null,
 }))(async () => actual1);
 const { default: default1, ...named1 } = { ...actual1, ...replacement1 };
@@ -25,33 +10,23 @@ mock.module("../services/scratchAssets.js", { defaultExport: default1, namedExpo
 
 const actual2 = await import("../services/api.js");
 const replacement2 = await (() => ({
-  api: { getAssetUrl: (p, a) => `https://example.test/api/projects/${p}/assets/${a}` },
+  api: { getAssetUrl: (p, a) => `opendraft-asset://local/projects/${p}/assets/${a}` },
 }))(async () => actual2);
 const { default: default2, ...named2 } = { ...actual2, ...replacement2 };
 mock.module("../services/api.js", { defaultExport: default2, namedExports: named2 });
-
-const authedFetch = spies.fn(
-  async () => new Response(null, { status: 404 }),
-);
-const actual3 = await import("../services/authedFetch.js");
-const replacement3 = await (() => ({
-  authedFetch: (url, init) => authedFetch(url, init),
-}))(async () => actual3);
-const { default: default3, ...named3 } = { ...actual3, ...replacement3 };
-mock.module("../services/authedFetch.js", { defaultExport: default3, namedExports: named3 });
 
 const { resolveImageUrl, fetchPictureObjectUrl, loadImageData } = await import("./imageAsset.js");
 const { PICTURE_ACCEPT } = await import("../services/platform.js");
 
 describe('resolveImageUrl', () => {
   it('names a scratch image with the sentinel, never its synchronous URL', () => {
-    // The sentinel is what routes the load through the filesystem plugin.
+    // The sentinel selects the scratch store.
     expect(resolveImageUrl({ scratchId: 's1' })).toBe('scratch:s1');
   });
 
-  it('still prefers a project asset endpoint, which is real HTTP', () => {
+  it('uses a project asset URL from the desktop library', () => {
     expect(resolveImageUrl({ assetId: 'a1', projectId: 'p1' }))
-      .toBe('https://example.test/api/projects/p1/assets/a1');
+      .toBe('opendraft-asset://local/projects/p1/assets/a1');
   });
 
   it('falls back to an inline data URL, and to nothing at all', () => {
@@ -63,47 +38,45 @@ describe('resolveImageUrl', () => {
     // Promotion writes assetId+projectId and clears scratchId, but a document
     // mid-promotion (or restored by undo) can hold both.
     expect(resolveImageUrl({ assetId: 'a1', projectId: 'p1', scratchId: 's1' }))
-      .toBe('https://example.test/api/projects/p1/assets/a1');
+      .toBe('opendraft-asset://local/projects/p1/assets/a1');
   });
 });
 
-/**
- * The desktop and mobile apps give an http_fetch call 10 s unless its Accept
- * names a picture. The editor's pictures and the exporters' used to send none,
- * so a few-MB picture on a slow link failed at 10 s: a broken picture in the
- * editor and an empty slot in the PDF or Word file.
- */
 describe('fetchPictureObjectUrl', () => {
-  it('asks for a picture, which is what earns the long transfer budget', async () => {
-    authedFetch.mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3]), {
+  let fetchAsset;
+  beforeEach(() => {
+    fetchAsset = mock.method(globalThis, 'fetch');
+    mock.method(console, 'warn', () => {});
+  });
+  afterEach(() => mock.restoreAll());
+
+  const url = 'opendraft-asset://local/projects/p1/assets/a1';
+
+  it('loads an image through the local asset protocol without credentials', async () => {
+    fetchAsset.mock.mockImplementation(async () => new Response(new Uint8Array([1, 2, 3]), {
       status: 200, headers: { 'Content-Type': 'image/png' },
     }));
-    const got = await fetchPictureObjectUrl('https://example.test/api/projects/p1/assets/a1', 'image');
+    const got = await fetchPictureObjectUrl(url, 'image');
     expect(got?.url).toMatch(/^blob:/);
     got?.revoke();
-    const init = authedFetch.mock.calls.at(-1)?.[1];
-    expect(new Headers(init?.headers).get('Accept')).toBe(PICTURE_ACCEPT);
-    expect(PICTURE_ACCEPT).toMatch(/image\//);
+    const [requested, init] = fetchAsset.mock.calls[0].arguments;
+    expect(requested).toBe(url);
+    expect(init.credentials).toBe('omit');
+    expect(new Headers(init.headers).get('Accept')).toBe(PICTURE_ACCEPT);
   });
 
-  it('says why a picture failed instead of failing silently', async () => {
-    const warn = spies.spyOn(console, 'warn').mockImplementation(() => {});
-    authedFetch.mockResolvedValueOnce(new Response(null, { status: 404 }));
-    expect(await fetchPictureObjectUrl('https://example.test/a', 'export')).toBeNull();
-    expect(warn.mock.calls.at(-1)?.[0]).toMatch(/\[export\].*answered 404/);
-
-    authedFetch.mockRejectedValueOnce(new Error('Request to https://example.test/a failed: timed out after 300s'));
-    expect(await fetchPictureObjectUrl('https://example.test/a', 'export')).toBeNull();
-    expect(warn.mock.calls.at(-1)?.[1]).toMatch(/timed out after 300s/);
-    warn.mockRestore();
+  it('skips a legacy remote asset URL without fetching it', async () => {
+    expect(await loadImageData('https://example.test/a')).toBeNull();
+    expect(fetchAsset.mock.callCount()).toBe(0);
   });
 
-  it('is the route the exporters load an asset through', async () => {
-    const warn = spies.spyOn(console, 'warn').mockImplementation(() => {});
-    authedFetch.mockClear();
-    authedFetch.mockResolvedValueOnce(new Response(null, { status: 500 }));
-    expect(await loadImageData('https://example.test/api/projects/p1/assets/a1')).toBeNull();
-    expect(new Headers(authedFetch.mock.calls.at(-1)?.[1]?.headers).get('Accept')).toBe(PICTURE_ACCEPT);
-    warn.mockRestore();
+  it('reports why a local asset could not be exported', async () => {
+    fetchAsset.mock.mockImplementationOnce(async () => new Response(null, { status: 404 }));
+    expect(await loadImageData(url)).toBeNull();
+    expect(console.warn.mock.calls.at(-1).arguments[0]).toMatch(/\[export\].*answered 404/);
+
+    fetchAsset.mock.mockImplementationOnce(async () => { throw new Error('asset unavailable'); });
+    expect(await fetchPictureObjectUrl(url, 'export')).toBeNull();
+    expect(console.warn.mock.calls.at(-1).arguments[1]).toBe('asset unavailable');
   });
 });

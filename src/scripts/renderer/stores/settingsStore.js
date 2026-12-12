@@ -1,6 +1,4 @@
-import { buildSetting } from '../buildEnvironment.js';
 import { create } from 'zustand';
-import { clearSignedOutAccount, recordSignedOutAccount } from '../services/signedOutAccount.js';
 import { parseShortcut } from '../utils/shortcuts.js';
 import { DEFAULT_ELEMENT_MENU_SHORTCUT } from '../utils/elementMenu.js';
 import { normalizeMacros, } from '../utils/macros.js';
@@ -9,9 +7,6 @@ import { DEFAULT_FOLLOW_UP_WEEKS, MAX_FOLLOW_UP_WEEKS, clampFollowUpWeeks } from
 import { normalizeSmartTypeLists, } from '../utils/smartTypeLists.js';
 
 
-const STORAGE_KEY_URL = 'opendraft:collabServerUrl';
-const STORAGE_KEY_AUTH = 'opendraft:collabAuth';
-const STORAGE_KEY_EXPIRY = 'opendraft:defaultInviteExpiry';
 const STORAGE_KEY_FORMATS = 'opendraft:enabledScriptFormats';
 const STORAGE_KEY_DEFAULT_FORMAT = 'opendraft:defaultScriptFormat';
 const STORAGE_KEY_FORMATS_INIT = 'opendraft:formatPreferencesInitialized';
@@ -62,20 +57,6 @@ function loadClampedInt(key, fallback, min, max) {
   const n = parseInt(raw, 10);
   if (Number.isNaN(n)) return fallback;
   return Math.min(max, Math.max(min, n));
-}
-
-/**
- * The default invite expiry, in hours. Not an integer: 30 minutes is stored as
- * 0.5, which parseInt read back as 0 — so the choice showed in Settings but
- * the Share dialog fell back to 1 hour after a restart.
- */
-function loadInviteExpiryHours() {
-  try {
-    const n = Number(localStorage.getItem(STORAGE_KEY_EXPIRY));
-    return Number.isFinite(n) && n > 0 ? n : 1;
-  } catch {
-    return 1;
-  }
 }
 
 /** Stored spec, the shipped default when nothing is stored, '' when switched off. */
@@ -154,53 +135,7 @@ function loadDefaultScriptFormat() {
   return null;
 }
 
-// Same fallback as getCollabWsUrl() in config.ts, so Settings and invite links
-// name the server the app actually connects to.
-const DEFAULT_COLLAB_URL = buildSetting('OPENDRAFT_COLLAB_WS_URL') || 'wss://collab.open-draft.com';
-
-function loadAuth() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY_AUTH);
-    if (raw) return JSON.parse(raw) ;
-  } catch { /* ignore */ }
-  return { accessToken: null, refreshToken: null, user: null };
-}
-
 export const useSettingsStore = create((set, get) => ({
-  collabServerUrl: localStorage.getItem(STORAGE_KEY_URL) || DEFAULT_COLLAB_URL,
-  setCollabServerUrl: (url) => {
-    localStorage.setItem(STORAGE_KEY_URL, url);
-    set({ collabServerUrl: url });
-  },
-
-
-  collabAuth: loadAuth(),
-  setCollabAuth: (auth) => {
-    localStorage.setItem(STORAGE_KEY_AUTH, JSON.stringify(auth));
-    // A fresh token from login/refresh is implicitly verified — the server
-    // just issued it. Avoids a flicker where AuthIndicator briefly shows
-    // "Local only" right after sign-in while we wait for /auth/me.
-    set({ collabAuth: auth, authVerified: Boolean(auth.accessToken && auth.user) });
-  },
-  clearCollabAuth: (opts) => {
-    if (opts?.deliberate) clearSignedOutAccount();
-    else recordSignedOutAccount(get().collabAuth.user?.email);
-    localStorage.removeItem(STORAGE_KEY_AUTH);
-    set({
-      collabAuth: { accessToken: null, refreshToken: null, user: null },
-      authVerified: false,
-    });
-  },
-
-  authVerified: false,
-  setAuthVerified: (verified) => set({ authVerified: verified }),
-
-  defaultInviteExpiry: loadInviteExpiryHours(),
-  setDefaultInviteExpiry: (hours) => {
-    localStorage.setItem(STORAGE_KEY_EXPIRY, String(hours));
-    set({ defaultInviteExpiry: hours });
-  },
-
   settingsOpen: false,
   setSettingsOpen: (open) => set({ settingsOpen: open }),
 
@@ -382,27 +317,3 @@ export const useSettingsStore = create((set, get) => ({
     set({ exportPresets: clean });
   },
 }));
-
-/**
- * Keep every tab and window on the same session. Each one reads the auth
- * pair from localStorage once, at load; refresh tokens are single-use, so a
- * tab still holding the pair another tab has since rotated would be refused
- * on its next refresh and sign the user out everywhere. The `storage` event
- * fires in every *other* same-origin document when one of them writes the
- * key, so a refresh, sign-in or sign-out in one tab reaches all of them.
- * (A null key means localStorage was cleared outright.)
- */
-if (typeof window !== 'undefined') {
-  window.addEventListener('storage', (e) => {
-    if (e.key !== null && e.key !== STORAGE_KEY_AUTH) return;
-    try {
-      const auth = loadAuth();
-      useSettingsStore.setState({
-        collabAuth: auth,
-        authVerified: Boolean(auth.accessToken && auth.user),
-      });
-    } catch (err) {
-      console.error('[settings] could not sync the session from another tab:', err);
-    }
-  });
-}

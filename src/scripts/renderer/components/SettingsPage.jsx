@@ -1,12 +1,11 @@
 import { onlineServicesEnabled } from '../services/onlinePolicy.js';
 import React, { useState, useRef } from 'react';
-import { Trans, useTranslation } from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useGoBack } from '../hooks/useGoBack.js';
 import { useSettingsStore } from '../stores/settingsStore.js';
 
 import { showToast } from './Toast.jsx';
-import { getApiBase } from '../config.js';
 import BackupSettingsSection from './BackupSettingsSection.jsx';
 import AddOnsSettingsSection, { addOnName, useAddOns } from './AddOnsSettingsSection.jsx';
 import SaveSettingsSection from './SaveSettingsSection.jsx';
@@ -25,10 +24,9 @@ import { LANGUAGES } from '../i18n/languages.js';
  * The page is split into these panes, picked from the sidebar. The pane is
  * kept in the URL hash (/settings#saving) so a menu item can open the one it
  * means, and Back still leaves Settings in one step (the hash is replaced, not
- * pushed). The server addresses sit last, under Advanced: few writers ever
- * change them.
+ * pushed).
  */
-const PANES = ['general', 'saving', 'writing', 'export', 'addons', 'advanced'] ;
+const PANES = ['general', 'saving', 'writing', 'export', 'addons'] ;
 
 
 // Older links that named a part of a pane rather than the pane itself.
@@ -46,7 +44,6 @@ const PANE_ICONS = {
   writing: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
   export: 'M7 9V4h10v5M6 18H4v-7h16v7h-2M7 14h10v6H7z',
   addons: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.5 13v7M13 16.5h7',
-  advanced: 'M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01',
 };
 
 const SettingsPage = () => {
@@ -62,101 +59,11 @@ const SettingsPage = () => {
   const [search, setSearch] = useState('');
   const paneRef = useRef(null);
   const {
-    collabServerUrl, setCollabServerUrl,
     elementMenuOnEnter, setElementMenuOnEnter,
     printViaPdf, setPrintViaPdf,
     docxExactHighlights, setDocxExactHighlights,
     elementMenuShortcut, setElementMenuShortcut,
   } = useSettingsStore();
-
-  // ── Local form state ──
-  const [urlInput, setUrlInput] = useState(collabServerUrl);
-  const [connectionStatus, setConnectionStatus] = useState('idle');
-
-  // OpenDraft Cloud (HTTP backend) URL — distinct from the collab WebSocket
-  // server. On Tauri custom schemes the same-origin default doesn't work, so
-  // the user must point at a real backend (e.g. https://opendraft.duckdns.org/api).
-  const CLOUD_API_KEY = 'opendraft:cloudApiUrl';
-  const [cloudApiInput, setCloudApiInput] = useState(() => {
-    try {
-      const stored = localStorage.getItem(CLOUD_API_KEY);
-      if (stored) return stored;
-    } catch { /* ignore */ }
-    // No stored value — pre-fill with the live default so users see the actual
-    // server the app will hit, not just a faded placeholder. Show it as the
-    // bare server root: `/api` is appended automatically (normalizeApiBase), so
-    // both forms resolve to the same base, and the placeholder, the help text
-    // above and this value should not disagree about which one to show.
-    return getApiBase().replace(/\/api$/, '');
-  });
-  const [cloudApiStatus, setCloudApiStatus] = useState('idle');
-
-  // ── URL handlers ──
-
-  const handleSaveUrl = () => {
-    const trimmed = urlInput.trim();
-    if (!trimmed.startsWith('ws://') && !trimmed.startsWith('wss://')) {
-      showToast(t('collabServer.urlInvalid'), 'error');
-      return;
-    }
-    setCollabServerUrl(trimmed);
-    showToast(t('collabServer.urlSaved'), 'success');
-  };
-
-  const handleSaveCloudApi = () => {
-    const trimmed = cloudApiInput.trim().replace(/\/+$/, '');
-    if (trimmed && !/^https?:\/\//.test(trimmed)) {
-      showToast(t('cloud.urlInvalid'), 'error');
-      return;
-    }
-    try {
-      if (trimmed) localStorage.setItem(CLOUD_API_KEY, trimmed);
-      else localStorage.removeItem(CLOUD_API_KEY);
-      showToast(t('cloud.urlSaved'), 'success');
-    } catch {
-      showToast(t('cloud.saveFailed'), 'error');
-    }
-  };
-
-  const handleTestCloudApi = async () => {
-    const trimmed = cloudApiInput.trim().replace(/\/+$/, '');
-    if (!trimmed) { setCloudApiStatus('fail'); return; }
-    setCloudApiStatus('testing');
-    try {
-      // The Python backend exposes /api/demo-info even without auth, so it's a
-      // safe reachability probe. Route through platformFetch so the same
-      // mixed-content tunnel the real cloud calls use is exercised here —
-      // otherwise the test passes/fails on a different code path than the
-      // actual login/projects requests.
-      const { platformFetch } = await import('../services/platform.js');
-      const probe = trimmed.endsWith('/api') ? `${trimmed}/demo-info` : `${trimmed}/api/demo-info`;
-      const res = await platformFetch(probe);
-      setCloudApiStatus(res.ok ? 'ok' : 'fail');
-    } catch {
-      setCloudApiStatus('fail');
-    }
-    setTimeout(() => setCloudApiStatus('idle'), 3000);
-  };
-
-  const handleTestConnection = async () => {
-    setConnectionStatus('testing');
-    // Test the URL currently in the input field, not the last saved value
-    try {
-      const { platformFetch } = await import('../services/platform.js');
-      const httpUrl = urlInput.trim().replace(/^wss:/, 'https:').replace(/^ws:/, 'http:');
-      const res = await platformFetch(`${httpUrl}/health`);
-      setConnectionStatus(res.ok ? 'ok' : 'fail');
-      if (!res.ok) {
-        showToast(t('collabServer.httpStatus', { status: res.status }), 'error');
-      }
-    } catch (err) {
-      console.error('[SettingsPage] Test connection failed:', err);
-      setConnectionStatus('fail');
-      const msg = typeof err === 'string' ? err : (err?.message || String(err));
-      showToast(t('collabServer.connectionError', { error: msg }), 'error');
-    }
-    setTimeout(() => setConnectionStatus('idle'), 5000);
-  };
 
   const handleLanguageChange = async (value) => {
     try {
@@ -170,17 +77,12 @@ const SettingsPage = () => {
     }
   };
 
-  const handleKeyDown = (e, action) => {
-    if (e.key === 'Enter') action();
-  };
-
   const paneLabel = {
     general: t('nav.general'),
     saving: t('nav.saving'),
     writing: t('nav.writing'),
     export: t('nav.export'),
     addons: t('addOns.title'),
-    advanced: t('nav.advanced'),
   };
   const paneDescription = {
     general: t('nav.generalDesc'),
@@ -188,7 +90,6 @@ const SettingsPage = () => {
     writing: t('nav.writingDesc'),
     export: t('nav.exportDesc'),
     addons: t('addOns.description'),
-    advanced: t('nav.advancedDesc'),
   };
   // What the search box matches in each pane, beside its name: the headings and main labels inside it.
   const paneTerms = {
@@ -211,11 +112,9 @@ const SettingsPage = () => {
       t('wordExport.title'), t('wordExport.exactHighlights'),
     ],
     addons: addOns.map(addOnName),
-    advanced: [t('collabServer.title'), t('collabServer.serverUrl'), t('cloud.title'), t('cloud.apiUrl')],
   };
   // Add-ons is listed only when one is installed; its pane would be empty otherwise.
   const visiblePanes = PANES.filter((p) => {
-    if (p === 'advanced') return online;
     return p !== 'addons' || addOns.length > 0;
   });
   const current = visiblePanes.includes(pane) ? pane : 'general';
@@ -439,96 +338,6 @@ const SettingsPage = () => {
 
           {current === 'addons' && <AddOnsSettingsSection embedded />}
 
-          {current === 'advanced' && (
-            <>
-              <div className="settings-demo-notice settings-advanced-note">{t('nav.advancedNote')}</div>
-      {/* ── Collaboration Server URL ── */}
-              <section className="settings-section">
-                <h3 className="settings-section-title">{t('collabServer.title')}</h3>
-                <p className="settings-section-desc">
-                  <Trans ns="settings" i18nKey="collabServer.description" components={{ code: <code /> }} />
-                </p>
-
-                <div className="settings-row">
-                  <label htmlFor="settings-collab-url">{t('collabServer.serverUrl')}</label>
-                  <div className="settings-url-row">
-                    <input
-                      id="settings-collab-url"
-                      className="dialog-input settings-url-input"
-                      value={urlInput}
-                      onChange={(e) => setUrlInput(e.target.value)}
-                      placeholder="wss://collab.open-draft.com"
-                      onKeyDown={(e) => handleKeyDown(e, handleSaveUrl)}
-                    />
-                    <button className="dialog-btn dialog-btn-primary" onClick={handleSaveUrl}>
-                      {t('common:save')}
-                    </button>
-                    <button
-                      className="dialog-btn"
-                      onClick={handleTestConnection}
-                      disabled={connectionStatus === 'testing'}
-                    >
-                      {connectionStatus === 'testing' ? t('collabServer.testing') :
-                        connectionStatus === 'ok' ? t('collabServer.connected') :
-                          connectionStatus === 'fail' ? t('collabServer.failed') : t('collabServer.test')}
-                    </button>
-                  </div>
-                  {connectionStatus === 'ok' && (
-                    <div className="settings-status settings-status-ok">{t('collabServer.reachable')}</div>
-                  )}
-                  {connectionStatus === 'fail' && (
-                    <div className="settings-status settings-status-fail">{t('collabServer.unreachable')}</div>
-                  )}
-                  {urlInput.startsWith('wss://') && (
-                    <div className="settings-hint">{t('collabServer.tls')}</div>
-                  )}
-                  {urlInput.startsWith('ws://') && (
-                    <div className="settings-hint">{t('collabServer.noEncryption')}</div>
-                  )}
-                </div>
-              </section>
-
-      {/* ── OpenDraft Cloud API URL ── */}
-              <section className="settings-section">
-                <h3 className="settings-section-title">{t('cloud.title')}</h3>
-                <p className="settings-section-desc">
-                  <Trans ns="settings" i18nKey="cloud.description" components={{ code: <code /> }} />
-                </p>
-
-                <div className="settings-row">
-                  <label htmlFor="settings-cloud-url">{t('cloud.apiUrl')}</label>
-                  <div className="settings-url-row">
-                    <input
-                      id="settings-cloud-url"
-                      className="dialog-input settings-url-input"
-                      value={cloudApiInput}
-                      onChange={(e) => setCloudApiInput(e.target.value)}
-                      placeholder="https://open-draft.com"
-                      onKeyDown={(e) => handleKeyDown(e, handleSaveCloudApi)}
-                    />
-                    <button className="dialog-btn dialog-btn-primary" onClick={handleSaveCloudApi}>
-                      {t('common:save')}
-                    </button>
-                    <button
-                      className="dialog-btn"
-                      onClick={handleTestCloudApi}
-                      disabled={cloudApiStatus === 'testing'}
-                    >
-                      {cloudApiStatus === 'testing' ? t('collabServer.testing') :
-                        cloudApiStatus === 'ok' ? t('cloud.reachable') :
-                          cloudApiStatus === 'fail' ? t('collabServer.failed') : t('collabServer.test')}
-                    </button>
-                  </div>
-                  {cloudApiStatus === 'ok' && (
-                    <div className="settings-status settings-status-ok">{t('collabServer.reachable')}</div>
-                  )}
-                  {cloudApiStatus === 'fail' && (
-                    <div className="settings-status settings-status-fail">{t('collabServer.unreachable')}</div>
-                  )}
-                </div>
-              </section>
-            </>
-          )}
         </div>
       </div>
     </div>

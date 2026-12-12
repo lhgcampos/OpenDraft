@@ -787,11 +787,6 @@ const MenuBar = ({
       const lf = await import('../services/linkedFiles.js');
       const { save } = await import('../desktop/dialogs.js');
       const origin = s.documentOrigin;
-      const ps = useProjectStore.getState();
-      if (!origin && currentProject && currentScriptId && ps.isCloudScript(currentProject.id, currentScriptId)) {
-        showToast(t('menu:toasts.cloudScriptNoLink'), 'error');
-        return;
-      }
       const library = !origin && currentProject && currentScriptId
         ? { projectId: currentProject.id, scriptId: currentScriptId }
         : null;
@@ -1989,10 +1984,9 @@ const MenuBar = ({
     const ed = useEditorStore.getState();
     if (!project || !scriptId || ed.documentOrigin) return;
     const ps = useProjectStore.getState();
-    const source = ps.isCloudScript(project.id, scriptId) ? 'cloud' : 'local';
     const meta = ps.scripts.find((s) => s.id === scriptId);
     let linkedFilePath = null;
-    if (isDesktopApp() && source === 'local') {
+    if (isDesktopApp()) {
       try {
         const lf = await import('../services/linkedFiles.js');
         linkedFilePath = (await lf.getLink(scriptId))?.path ?? null;
@@ -2007,7 +2001,6 @@ const MenuBar = ({
       projectName: project.name,
       scriptId,
       title: meta?.title || ed.documentTitle || '',
-      source,
       pageCount: ed.pageCount || meta?.page_count || null,
       updatedAt: meta?.updated_at ?? null,
       linkedFilePath,
@@ -2033,7 +2026,6 @@ const MenuBar = ({
     clearRecoverySnapshot();
     releaseOpenDocument();
     setDeleteScriptInfo(null);
-    if (info.source === 'cloud') useProjectStore.getState().markCloudProject(info.projectId);
     // Replace: Back must not lead into the editor route of a script that is
     // gone. The project page says what was deleted, and offers to delete the
     // project too if that was its last script.
@@ -2047,7 +2039,6 @@ const MenuBar = ({
     const info = deleteScriptInfo;
     if (!info) return;
     setDeleteScriptInfo(null);
-    if (info.source === 'cloud') useProjectStore.getState().markCloudProject(info.projectId);
     void leaveEditor(() => navigate(`/project/${info.projectId}`));
   }, [deleteScriptInfo, leaveEditor, navigate]);
 
@@ -5362,7 +5353,6 @@ const MenuBar = ({
       <DeleteScriptDialog
         scriptTitle={deleteScriptInfo.title}
         projectName={deleteScriptInfo.projectName}
-        source={deleteScriptInfo.source}
         pageCount={deleteScriptInfo.pageCount}
         updatedAt={deleteScriptInfo.updatedAt}
         linkedFilePath={deleteScriptInfo.linkedFilePath}

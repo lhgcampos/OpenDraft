@@ -3,8 +3,7 @@
  *
  * The request is a window event rather than a prop, because the two places that
  * offer it — the Edit menu and the touch context menu — are neither of them
- * parents of the editor that owns the panel. It follows the pattern
- * `opendraft:auth-required` already set.
+ * parents of the editor that owns the panel.
  *
  * Its own module rather than a second export from `ScribbleInput`: a file that
  * exports both a component and a constant loses fast refresh. The placement and

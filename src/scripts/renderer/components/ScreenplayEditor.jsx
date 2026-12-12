@@ -139,7 +139,7 @@ import { grammarIgnore } from '../editor/grammar/grammarIgnore.js';
 import { buildSaveContent as buildSaveContentShared, stripSaveMetadata } from '../utils/saveContent.js';
 import { onScriptLanguagesChange } from '../editor/spellcheckLanguages.js';
 import { hydrateEditorStoresFromContent } from '../utils/hydrateStores.js';
-import { DEFAULT_SCRIPT_PROFILE, normalizeScriptProfile } from '../utils/scriptProfile.js';
+import { normalizeScriptProfile } from '../utils/scriptProfile.js';
 import { restoreRevisionState } from '../utils/revisionState.js';
 import { characterKey } from '../utils/nodeText.js';
 import { buildScriptIndex, collectScriptBlocks, emptyScriptIndex, suggestSmartType, isLocalSmartTypeUpdate, isNonLatinComposition, } from '../editor/smartType.js';
@@ -160,14 +160,13 @@ import {
   hasRecoverableSnapshot,
 
 } from '../services/recoveryService.js';
-import { readLastSession, rememberLastSession, clearLastSession, forgetLastSessionFor } from '../services/lastSession.js';
+import { readLastSession, rememberLastSession, forgetLastSessionFor } from '../services/lastSession.js';
 import { useBackupStatusStore } from '../stores/backupStatusStore.js';
 import { runRetext, RETEXT_CATEGORIES, } from '../editor/grammar/retextProvider.js';
 import { runHarper } from '../editor/grammar/harperProvider.js';
 import { clearEditorHistory, hasEditsSinceLoad } from '../editor/clearHistory.js';
-import { belongsToPreviousAccount, useProjectStore } from '../stores/projectStore.js';
-import { api, isSharedProjectId } from '../services/api.js';
-import { cloudApi } from '../services/cloudApi.js';
+import { useProjectStore } from '../stores/projectStore.js';
+import { api } from '../services/api.js';
 import { projectApi } from '../services/projectApi.js';
 import { scriptApi } from '../services/scriptApi.js';
 import { showToast } from './Toast.jsx';
@@ -212,7 +211,7 @@ import {
   importFilters,
   binaryImportExtensions,
 } from '../utils/importScreenplay.js';
-import { stashSessionDoc, takeSessionDoc, clearSessionDoc } from '../utils/sessionDoc.js';
+import { stashSessionDoc, takeSessionDoc } from '../utils/sessionDoc.js';
 import SaveAsDialog from './SaveAsDialog.jsx';
 import TitlePageEditor from './TitlePageEditor.jsx';
 import MoresContdsDialog from './MoresContdsDialog.jsx';
@@ -229,8 +228,6 @@ import { isNoteResolved } from '../utils/noteThreads.js';
 import { useIsTouchDevice, useSwipeEdge, usePinchZoom } from '../hooks/useTouch.js';
 import { useSettingsStore } from '../stores/settingsStore.js';
 import { useLinkedFileStore, autoSaveAppliesToOpenDocument } from '../stores/linkedFileStore.js';
-import { isScriptLiveError, keepEditsBeside, opensLive } from '../services/liveScripts.js';
-import { setLogoutEditorReset } from '../services/collabAuth.js';
 import { getOS, isIpad, isNativeApp, isDesktopApp, needsSelectionHandles } from '../services/platform.js';
 import { reportSaveError } from '../stores/saveErrorStore.js';
 import { pluginRegistry } from '../plugins/registry.js';
@@ -253,7 +250,6 @@ async function syncLinkedFileBeforeOpen(
   scriptTitle,
 ) {
   try {
-    if (useProjectStore.getState().isCloudScript(projectId, scriptId)) return null;
     const lf = await import('../services/linkedFiles.js');
     if (!lf.linkingSupported()) return null;
     const result = await lf.syncScriptWithFile(projectId, scriptId, { scriptTitle });
@@ -487,7 +483,7 @@ const ScreenplayEditor = () => {
   const tableReadOpen = useTableReadStore((s) => s.open);
   const storyTimelineOpen = useEditorStore((s) => s.storyTimelineOpen);
 
-  const { currentProject, currentScriptId, setCurrentProject, setCurrentScriptId, scriptReloadKey, markCloudScript, isCloudScript } = useProjectStore();
+  const { currentProject, currentScriptId, setCurrentProject, setCurrentScriptId, scriptReloadKey } = useProjectStore();
   const paragraphHistoryOpen = useProjectStore((s) => s.paragraphHistoryOpen);
   const setParagraphHistoryOpen = useProjectStore((s) => s.setParagraphHistoryOpen);
   // ── Panel resize state ──
@@ -2308,90 +2304,6 @@ const ScreenplayEditor = () => {
   // throwing, which surfaced as a save-error modal.
   const lastSavedNonEmptyRef = useRef(Boolean(currentProject && currentScriptId));
 
-  // Register an editor-reset hook so performLogout can flush any pending
-  // save for a cloud file and then drop the editor back to a blank, local
-  // "Untitled Screenplay". Runs while the access token is still valid so the
-  // final PUT is authenticated; without this the auto-save loop keeps firing
-  // after signout and every save returns 401.
-  // A fresh, blank document: what signing out leaves, and what replaces a
-  // screenplay this account cannot open. Kept in a ref so the effects that
-  // call it always reach the current editor without re-registering.
-  const resetToBlankDocumentRef = useRef(() => {});
-  resetToBlankDocumentRef.current = () => {
-    // Reset the editor to a fresh, blank document — mirrors handleNewScreenplay.
-    // Drop the stash and the crash-recovery copy too, so the signed-out
-    // document cannot be restored into the blank one on the next route
-    // change, or offered as "unsaved changes" to whoever uses the app next.
-    clearSessionDoc();
-    clearRecoverySnapshot();
-    if (editor && !editor.isDestroyed) {
-      clearTrackChanges();
-      editor.commands.setContent(
-        { type: 'doc', content: [{ type: 'sceneHeading', content: [] }] },
-        true,
-      );
-      clearEditorHistory(editor);
-    }
-    setCurrentProject(null);
-    setCurrentScriptId(null);
-    const store = useEditorStore.getState();
-    store.setDocumentTitle('Untitled Screenplay');
-    store.setBeats([]);
-    store.setBeatColumns([]);
-    store.setPlotlines([]);
-    store.setShootingSchedule([]);
-    store.setBeatArrangeMode('auto');
-    store.setNotes([]);
-    store.setGeneralNotes([]);
-    store.setTags([]);
-    store.setTagCategories([...DEFAULT_TAG_CATEGORIES]);
-    store.setCharacterProfiles([]);
-    store.setCharacterRelationships([]);
-    store.setScenes([]);
-    store.setPageLayout({ ...DEFAULT_PAGE_LAYOUT });
-    store.setScriptProfile(DEFAULT_SCRIPT_PROFILE);
-    usePluginDataStore.getState().setAll({});
-    // Replacing the content above counted as an edit to the screenplay that
-    // was still current; a blank document has nothing unsaved.
-    store.setSaveStatus('idle');
-    lastSavedJsonRef.current = '';
-    // Signing out must not leave a cloud script queued to reopen itself on
-    // the next launch, under whoever signs in next.
-    clearLastSession();
-    if (window.location.pathname !== '/') {
-      navigate('/', { replace: true });
-    }
-  };
-
-  useEffect(() => {
-    setLogoutEditorReset(async () => {
-      scriptSwitchingRef.current = true;
-      spellChecker.beginDocument();
-      try {
-        if (currentProject && currentScriptId && isCloudScript(currentProject.id, currentScriptId)) {
-          const pendingContent = buildSaveContent();
-          if (pendingContent) {
-            const pendingJson = JSON.stringify(pendingContent);
-            if (pendingJson !== lastSavedJsonRef.current) {
-              try {
-                await scriptApi.saveScript(currentProject.id, currentScriptId, { content: pendingContent });
-                lastSavedJsonRef.current = pendingJson;
-              } catch (err) {
-                // Save can fail if the token already expired — log and keep going.
-                console.warn('Final cloud save on signout failed:', err);
-              }
-            }
-          }
-        }
-
-        resetToBlankDocumentRef.current();
-      } finally {
-        scriptSwitchingRef.current = false;
-      }
-    });
-    return () => { setLogoutEditorReset(null); };
-  }, [editor, currentProject, currentScriptId, isCloudScript, buildSaveContent, setCurrentProject, setCurrentScriptId, navigate, urlScriptId]);
-
   // Guard: suppress auto-save while switching scripts.  During the switch the
   // store metadata is cleared (0 relationships, 0 profiles, etc.) but the
   // auto-save closure still holds the OLD project/script IDs.  Without this
@@ -2695,7 +2607,7 @@ const ScreenplayEditor = () => {
       void promoteScratchImages(
         editor,
         currentProject.id,
-        useProjectStore.getState().isCloudProject(currentProject.id) ? cloudApi : api,
+        api,
       );
     }, 2000);
     return () => clearTimeout(timer);
@@ -3154,7 +3066,7 @@ const ScreenplayEditor = () => {
     if (currentProject) return;
     if (useEditorStore.getState().documentOrigin) return;
 
-    const last = readLastSession(useSettingsStore.getState().collabAuth.user?.id ?? null);
+    const last = readLastSession();
     if (!last) return;
     setShowWelcome(false);
     navigate(`/project/${last.projectId}/edit/${last.scriptId}`, { replace: true });
@@ -3173,16 +3085,11 @@ const ScreenplayEditor = () => {
     if (isHistoryMode) return;
     if (currentProject && currentScriptId) {
       hasOpenedScriptRef.current = true;
-      // On the web every script is on the server, and so is a cloud script in
-      // the apps: both belong to the signed-in account. A script on this
-      // device belongs to nobody in particular.
-      const onServer = !isNativeApp() || isCloudScript(currentProject.id, currentScriptId);
-      const owner = onServer ? useSettingsStore.getState().collabAuth.user?.id ?? null : null;
-      rememberLastSession(currentProject.id, currentScriptId, owner);
+      rememberLastSession(currentProject.id, currentScriptId);
       return;
     }
     if (hasOpenedScriptRef.current) rememberLastSession(null, null);
-  }, [currentProject, currentScriptId, isHistoryMode, isCloudScript]);
+  }, [currentProject, currentScriptId, isHistoryMode]);
 
   // --- Load script from URL params ---
   // Reset the guard when the editor instance changes so we reload
@@ -3215,22 +3122,6 @@ const ScreenplayEditor = () => {
     clearTrackChanges();
     scriptSwitchingRef.current = true;
     spellChecker.beginDocument();
-    // The route still names a cloud screenplay of the account that was just
-    // signed out of (the editor was not open when the account changed). It
-    // cannot be opened under this account, so close it plainly rather than
-    // failing with "not found". Nothing is saved: it is not this account's.
-    if (!isHistoryMode && belongsToPreviousAccount(urlProjectId, urlScriptId)) {
-      loadedScriptRef.current = null;
-      // As on sign-out: a blank document, with nothing of that account's
-      // offered to this one. Its saves stay on the device for that account.
-      try {
-        resetToBlankDocumentRef.current();
-      } finally {
-        scriptSwitchingRef.current = false;
-      }
-      showToast(tg('editor:toast.cloudOtherAccount'), 'info');
-      return;
-    }
     (async () => {
       // Which half of the open failed: a missing project leaves nothing to go
       // back to, a missing script still has its project view.
@@ -3252,22 +3143,12 @@ const ScreenplayEditor = () => {
               try {
                 await scriptApi.saveScript(currentProject.id, currentScriptId, { content: pendingContent });
               } catch (err) {
-                // The script went live since it was opened: keep these edits
-                // beside it rather than lose them on the way out.
-                if (isScriptLiveError(err)) {
-                  await keepEditsBeside(currentProject.id, useEditorStore.getState().documentTitle, pendingContent);
-                } else {
-                  console.warn('[load] Could not save the previous script before switching:', err);
-                }
+                console.warn('[load] Could not save the previous script before switching:', err);
               }
             }
           }
         }
 
-        if (!isHistoryMode && isSharedProjectId(urlProjectId)) {
-          navigate(`/project/${encodeURIComponent(urlProjectId)}`, { replace: true });
-          return;
-        }
         const project = await projectApi.getProject(urlProjectId);
         projectLoaded = true;
         setCurrentProject(project);
@@ -3286,10 +3167,6 @@ const ScreenplayEditor = () => {
             linkedPath ? { scriptId: urlScriptId, path: linkedPath } : null,
           );
           scriptResp = await scriptApi.getScript(urlProjectId, urlScriptId);
-          if (opensLive(urlProjectId, scriptResp)) {
-            navigate(`/project/${encodeURIComponent(urlProjectId)}`, { replace: true });
-            return;
-          }
         }
         const content = scriptResp.content ;
 
@@ -3855,16 +3732,11 @@ const ScreenplayEditor = () => {
       project,
       scriptId,
       scriptTitle,
-      source = 'local',
     ) => {
       if (!editor) {
         console.error('Editor not available');
         return;
       }
-      // Cloud files must be tagged before the load so scriptApi routes reads
-      // and subsequent saves to cloudApi rather than the the project library.
-      if (source === 'cloud') markCloudScript(projectId, scriptId);
-
       clearTrackChanges();
       scriptSwitchingRef.current = true;
       spellChecker.beginDocument();
@@ -3881,13 +3753,7 @@ const ScreenplayEditor = () => {
               try {
                 await scriptApi.saveScript(currentProject.id, currentScriptId, { content: pendingContent });
               } catch (err) {
-                // The script went live since it was opened: keep these edits
-                // beside it rather than lose them on the way out.
-                if (isScriptLiveError(err)) {
-                  await keepEditsBeside(currentProject.id, useEditorStore.getState().documentTitle, pendingContent);
-                } else {
-                  console.warn('[load] Could not save the previous script before switching:', err);
-                }
+                console.warn('[load] Could not save the previous script before switching:', err);
               }
             }
           }
@@ -4045,7 +3911,7 @@ const ScreenplayEditor = () => {
         scriptSwitchingRef.current = false;
       }
     },
-    [editor, setCurrentProject, setCurrentScriptId, setDocumentTitle, updateScenes, currentProject, currentScriptId, buildSaveContent, markCloudScript],
+    [editor, setCurrentProject, setCurrentScriptId, setDocumentTitle, updateScenes, currentProject, currentScriptId, buildSaveContent],
   );
 
   /**
@@ -4062,11 +3928,10 @@ const ScreenplayEditor = () => {
       project,
       scriptId,
       scriptTitle,
-      source = 'local',
     ) => {
       setOpenFileOpen(false);
       await guardOpen(documentKey(projectId, scriptId, null), scriptTitle, () =>
-        openScriptInThisWindow(projectId, project, scriptId, scriptTitle, source),
+        openScriptInThisWindow(projectId, project, scriptId, scriptTitle),
       );
     },
     [guardOpen, openScriptInThisWindow, setOpenFileOpen],
@@ -4074,20 +3939,14 @@ const ScreenplayEditor = () => {
 
   // File › Open's links to Manage Projects. Through the leave guard, like the
   // menu's own Manage Projects…, so unsaved work is saved or asked about first.
-  const handleOpenFileManageProjects = useCallback((source) => {
+  const handleOpenFileManageProjects = useCallback(() => {
     setOpenFileOpen(false);
-    // Land on the tab the writer was browsing, not whichever one was last used.
-    try { localStorage.setItem('opendraft:projectSource', source); } catch { /* private mode */ }
     void leaveEditorScreen(() => navigate('/projects'));
   }, [navigate, setOpenFileOpen]);
 
   const handleOpenFileManageProject = useCallback(
-    (project, source) => {
+    (project) => {
       setOpenFileOpen(false);
-      // ProjectView routes its reads by this marker; a cloud project reached
-      // from here, without the Projects list having listed it, needs it set.
-      if (source === 'cloud') useProjectStore.getState().markCloudProject(project.id);
-      try { localStorage.setItem('opendraft:projectSource', source); } catch { /* private mode */ }
       // No `from`: the entry behind is the editor, not the Projects list, so
       // the project's back control must replace to /projects, not pop.
       void leaveEditorScreen(() => navigate(`/project/${project.id}`));
@@ -4322,11 +4181,11 @@ const ScreenplayEditor = () => {
    * machine's scratch store.
    */
   const handlePromoteImagesInto = useCallback(
-    async (projectId, destination) => {
+    async (projectId) => {
       const result = await promoteScratchImages(
         editor,
         projectId,
-        destination === 'cloud' ? cloudApi : api,
+        api,
       );
       if (result.failed > 0) {
         showToast(
@@ -4344,54 +4203,37 @@ const ScreenplayEditor = () => {
       _projectName,
       scriptId,
       scriptTitle,
-      destination,
     ) => {
       setSaveAsOpen(false);
       // Check if there's a deferred action (e.g. "New Screenplay") waiting
       const store = useEditorStore.getState();
       const hasDeferredAction = !!store.postSaveAction;
 
-      // Use the same backend the SaveAsDialog wrote to. Without this branch
-      // a cloud-saved script would 404 against the the project library getProject
-      // and the editor would never finish wiring up to the new file.
-      const client = destination === 'cloud' ? cloudApi : api;
-
       try {
-        const project = await client.getProject(projectId);
-        if (destination === 'cloud') {
-          // Mark BOTH the project and the script as cloud-routed. The script
-          // marker keeps subsequent saves dispatching to cloudApi; the
-          // project marker makes the project show up under the "Cloud" tab
-          // of the project list and routes ProjectView's reads correctly.
-          const ps = useProjectStore.getState();
-          ps.markCloudProject(projectId);
-          ps.markCloudScript(projectId, scriptId);
-        }
+        const project = await api.getProject(projectId);
         setCurrentProject(project);
         setCurrentScriptId(scriptId);
         setDocumentTitle(scriptTitle);
         // In a project kept in a folder the new script already has a file of
         // its own (issue #135), which every library save also writes.
-        if (destination !== 'cloud') {
-          try {
-            const lf = await import('../services/linkedFiles.js');
-            const link = await lf.getLink(scriptId);
-            useLinkedFileStore.getState().setOpenScriptFile(link ? { scriptId, path: link.path } : null);
-          } catch (err) {
-            console.warn('[linked-files] could not look up the new script\'s file', err);
-          }
+        try {
+          const lf = await import('../services/linkedFiles.js');
+          const link = await lf.getLink(scriptId);
+          useLinkedFileStore.getState().setOpenScriptFile(link ? { scriptId, path: link.path } : null);
+        } catch (err) {
+          console.warn('[linked-files] could not look up the new script\'s file', err);
         }
         // Save-as resolved an imported document into a real project script —
         // the "imported file" notice is no longer relevant.
         store.setImportedSource(null);
-        const scripts = await client.listScripts(projectId);
+        const scripts = await api.listScripts(projectId);
         useProjectStore.getState().setScripts(scripts);
         // Only navigate to the project route if there's no deferred action
         // that will reset the editor state (e.g. New Screenplay)
         if (!hasDeferredAction) {
           navigate(`/project/${projectId}/edit/${scriptId}`, { replace: true });
         }
-        showToast(destination === 'cloud' ? tg('editor:toast.savedToCloud') : tg('editor:toast.saved'), 'success');
+        showToast(tg('editor:toast.saved'), 'success');
         // Save As is how a recovered or imported document becomes a real
         // script, so it is the point at which there is nothing left to recover.
         clearRecoverySnapshot();
@@ -5318,11 +5160,6 @@ const ScreenplayEditor = () => {
         <SaveAsDialog
           defaultProjectName={currentProject?.name || 'My Project'}
           defaultFileName={useEditorStore.getState().documentTitle || 'First Draft'}
-          defaultDestination={
-            currentProject && useProjectStore.getState().isCloudProject(currentProject.id)
-              ? 'cloud'
-              : 'local'
-          }
           onSaved={handleSaveAsComplete}
           onProjectReady={handlePromoteImagesInto}
           onClose={() => setSaveAsOpen(false)}

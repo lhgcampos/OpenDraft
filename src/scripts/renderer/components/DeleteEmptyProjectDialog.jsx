@@ -15,7 +15,6 @@ import { Trans, useTranslation } from 'react-i18next';
 
 const DeleteEmptyProjectDialog = ({
   projectName,
-  source,
   deletedScriptTitle,
   versionCount,
   folderPath,
@@ -81,9 +80,7 @@ const DeleteEmptyProjectDialog = ({
           </div>
 
           <p className="delete-empty-note">
-            {source === 'cloud'
-              ? t('deleteEmpty.undoneCloud')
-              : t('deleteEmpty.undoneLocal')}
+            {t('deleteEmpty.undoneLocal')}
             {folderPath ? ` ${t('deleteEmpty.filesStay', { path: folderPath })}` : ''}
             {' '}{t('deleteEmpty.keepHint')}
           </p>

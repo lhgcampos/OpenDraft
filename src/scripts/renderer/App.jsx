@@ -8,7 +8,6 @@ import ProjectList from './components/ProjectList.jsx';
 import ProjectView from './components/ProjectView.jsx';
 import SettingsPage from './components/SettingsPage.jsx';
 import Toast from './components/Toast.jsx';
-import DemoBanner from './components/DemoBanner.jsx';
 import UpdateBanner from './components/UpdateBanner.jsx';
 import StorageFallbackDialog from './components/StorageFallbackDialog.jsx';
 import SaveErrorDialog from './components/SaveErrorDialog.jsx';
@@ -45,7 +44,6 @@ function App() {
 
   return (
     <>
-      <DemoBanner />
       {online && <UpdateBanner />}
       <Routes>
         <Route path="/" element={<ScreenplayEditor />} />

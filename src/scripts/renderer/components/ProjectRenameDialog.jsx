@@ -34,7 +34,7 @@ import {
 
 const keyOf = (scriptId, change) => `${scriptId}|${change.id}`;
 
-const ProjectRenameDialog = ({ scripts: opened, readScript, saveScript, locations, isLive, isOpen, checkin, onRenamed, onClose }) => {
+const ProjectRenameDialog = ({ scripts: opened, readScript, saveScript, locations, isOpen, checkin, onRenamed, onClose }) => {
   const { t } = useTranslation(['projects', 'tools', 'common']);
   // The scripts as they were when the dialog opened: a refresh of the project
   // list must not read them again and lose the writer's ticks.
@@ -50,9 +50,6 @@ const ProjectRenameDialog = ({ scripts: opened, readScript, saveScript, location
   const [ticks, setTicks] = useState(new Map());
   const [skipped, setSkipped] = useState(new Set());
   const [busy, setBusy] = useState(false);
-
-  const editable = useMemo(() => scripts.filter((s) => !isLive(s)), [scripts, isLive]);
-  const live = scripts.filter((s) => isLive(s)).map((s) => s.title);
 
   useEffect(() => {
     locations.list().then(setRecords, (err) => console.error('[rename] could not read the Location Database', err));
@@ -71,7 +68,7 @@ const ProjectRenameDialog = ({ scripts: opened, readScript, saveScript, location
     void (async () => {
       const read = [];
       const failed = [];
-      for (const [i, meta] of editable.entries()) {
+      for (const [i, meta] of scripts.entries()) {
         try {
           const response = await readScript(meta.id);
           read.push({ meta, content: (response.content ?? { type: 'doc', content: [] })  });
@@ -86,7 +83,7 @@ const ProjectRenameDialog = ({ scripts: opened, readScript, saveScript, location
       setLoaded(read);
     })();
     return () => { cancelled = true; };
-  }, [editable, readScript]);
+  }, [scripts, readScript]);
 
   const names = useMemo(() => {
     const characters = new Set();
@@ -257,7 +254,7 @@ const ProjectRenameDialog = ({ scripts: opened, readScript, saveScript, location
         <div className="dialog-body project-rename-body">
           <p className="project-rename-intro">{t('projectRename.intro')}</p>
           {!loaded ? (
-            <p className="project-rename-note" role="status">{t('projectRename.loading', { done, total: editable.length })}</p>
+            <p className="project-rename-note" role="status">{t('projectRename.loading', { done, total: scripts.length })}</p>
           ) : (
             <>
               <fieldset className="project-rename-kind">
@@ -340,7 +337,6 @@ const ProjectRenameDialog = ({ scripts: opened, readScript, saveScript, location
                   </div>
                 </>
               ))}
-              {live.length > 0 && <p className="project-rename-note">{t('projectRename.live', { titles: live.join(', ') })}</p>}
               {unread.length > 0 && <p className="project-rename-note">{t('projectRename.unread', { titles: unread.join(', ') })}</p>}
             </>
           )}

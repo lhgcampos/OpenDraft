@@ -1,5 +1,4 @@
 import { api } from '../services/api.js';
-import { authedFetch } from '../services/authedFetch.js';
 import { PICTURE_ACCEPT } from '../services/platform.js';
 import { getScratchObjectUrl } from '../services/scratchAssets.js';
 
@@ -33,9 +32,6 @@ export function resolveImageUrl(attrs) {
   return attrs.src ?? null;
 }
 
-/** Fetch a (possibly auth-protected) asset URL as a blob object URL. data:/blob:
- *  URLs are returned as-is. The asset endpoint requires a token, which authedFetch
- *  supplies; an <img src> alone would 401. */
 async function toLoadableUrl(url) {
   if (url.startsWith('data:') || url.startsWith('blob:')) return { url, revoke: () => {} };
   if (url.startsWith(SCRATCH_PREFIX)) {
@@ -47,17 +43,15 @@ async function toLoadableUrl(url) {
 /**
  * Make an object URL so project pictures can be decoded and drawn to a canvas
  * for PDF and Word exports. Local pictures go through the managed Electron
- * protocol. Web projects use the authenticated API.
+ * protocol.
  */
 export async function fetchPictureObjectUrl(
   url,
   context,
 ) {
+  if (!url.startsWith('opendraft-asset://local/') && !/^(?:data|blob):/.test(url)) return null;
   try {
-    const options = { headers: { Accept: PICTURE_ACCEPT } };
-    const res = url.startsWith('opendraft-asset://local/')
-      ? await fetch(url, { ...options, credentials: 'omit' })
-      : await authedFetch(url, options);
+    const res = await fetch(url, { headers: { Accept: PICTURE_ACCEPT }, credentials: 'omit' });
     if (!res.ok) {
       console.warn(`[${context}] picture at ${url} could not be loaded: the server answered ${res.status}`);
       return null;
@@ -73,8 +67,7 @@ export async function fetchPictureObjectUrl(
 
 /**
  * Load an image URL into a PNG data URL plus natural dimensions, via a canvas.
- * Fetches with auth so protected asset URLs work; the blob is same-origin so the
- * canvas isn't tainted.
+ * Use a local blob to avoid tainting the export canvas.
  */
 export async function loadImageData(url) {
   const loadable = await toLoadableUrl(url);

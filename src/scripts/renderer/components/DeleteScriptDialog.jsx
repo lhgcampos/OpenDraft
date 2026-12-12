@@ -10,7 +10,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { ModalOverlay } from './ModalOverlay.jsx';
-import { FaCheck, FaChevronRight, FaCloud, FaDesktop, FaFileAlt, FaInfoCircle } from 'react-icons/fa';
+import { FaCheck, FaChevronRight, FaDesktop, FaFileAlt, FaInfoCircle } from 'react-icons/fa';
 import { Trans, useTranslation } from 'react-i18next';
 import { formatDate as formatDateLocale } from '../i18n/format.js';
 import { confirmNameMatches, confirmTargetName } from '../utils/deleteConfirm.js';
@@ -31,7 +31,6 @@ function formatDate(iso) {
 const DeleteScriptDialog = ({
   scriptTitle,
   projectName,
-  source,
   pageCount,
   updatedAt,
   linkedFilePath,
@@ -48,7 +47,6 @@ const DeleteScriptDialog = ({
 
   const target = confirmTargetName(scriptTitle);
   const matched = confirmNameMatches(typed, scriptTitle);
-  const isCloud = source === 'cloud';
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -78,7 +76,7 @@ const DeleteScriptDialog = ({
   };
 
   const meta = [
-    isCloud ? 'OpenDraft Cloud' /* i18n-ignore: product name */ : t('deleteScript.thisDevice'),
+    t('deleteScript.thisDevice'),
     projectName,
     pageCount ? t('deleteScript.pages', { count: pageCount }) : null,
     formatDate(updatedAt) ? t('deleteScript.modified', { date: formatDate(updatedAt) }) : null,
@@ -102,16 +100,14 @@ const DeleteScriptDialog = ({
             <div className="delete-script-card-text">
               <span className="delete-script-card-title">{target}</span>
               <span className="delete-script-card-meta">
-                {isCloud ? <FaCloud aria-hidden="true" /> : <FaDesktop aria-hidden="true" />}
+                <FaDesktop aria-hidden="true" />
                 <span>{meta}</span>
               </span>
             </div>
           </div>
 
           <p className="delete-script-warning">
-            {isCloud
-              ? t('deleteScript.warningCloud')
-              : t('deleteScript.warningLocal')}
+            {t('deleteScript.warningLocal')}
           </p>
 
           <div className="delete-script-confirm">

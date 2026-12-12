@@ -20,7 +20,7 @@ import { t } from '../i18n/index.js';
 
 export const ZIP_VERSION = 2;
 
-/** The part of `api` / `cloudApi` the export reads from. */
+/** The part of `api` the export reads from. */
 
 
 /** Sanitize a string for use as a filename. */

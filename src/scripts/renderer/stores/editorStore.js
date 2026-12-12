@@ -38,7 +38,6 @@ import {
 
 
 } from '../utils/workspaceLayout.js';
-import { useSettingsStore } from './settingsStore.js';
 import { t } from '../i18n/index.js';
 
 /** The zoom saved for a layout; Speed uses the page zoom until it has its own. */
@@ -422,18 +421,6 @@ export function effectiveNotePlacement(
   return note?.printPlacement ?? settings.placement;
 }
 
-/**
- * The name notes and replies written here are signed with: the name this
- * window joined the collaboration session under, else the signed-in account's
- * display name, else nothing — a writer who never signs in is not asked for a
- * name, and their notes simply carry none.
- */
-export function currentNoteAuthor() {
-  const self = useEditorStore.getState().collabSelfName?.trim();
-  if (self) return self;
-  return useSettingsStore.getState().collabAuth.user?.displayName?.trim() ?? '';
-}
-
 /** Filter state that can be set externally (e.g. from context menu) */
 
 
@@ -699,19 +686,6 @@ export const useEditorStore = create()(skipUnchanged((set, get) => ({
     saveViewState({ notesShowResolved: v });
     set({ notesShowResolved: v });
   },
-  collabSelfName: null,
-  collabPeerNames: [],
-  // Awareness hands over a fresh list on every cursor move. Only a change of
-  // who is here is worth a store update: every update re-snapshots the shared
-  // metadata for collaboration sync.
-  setCollabIdentity: (collabSelfName, collabPeerNames) => {
-    const s = get();
-    if (s.collabSelfName === collabSelfName
-      && s.collabPeerNames.length === collabPeerNames.length
-      && s.collabPeerNames.every((n, i) => n === collabPeerNames[i])) return;
-    set({ collabSelfName, collabPeerNames });
-  },
-
   updateSceneSynopsis: (id, synopsis) =>
     set((s) => ({
       scenes: s.scenes.map((sc) => (sc.id === id ? { ...sc, synopsis } : sc)),
@@ -729,7 +703,7 @@ export const useEditorStore = create()(skipUnchanged((set, get) => ({
   setNotes: (notes) => set({ notes: Array.isArray(notes) ? notes.map(normalizeNoteThread) : [] }),
   addNote: (note) => {
     const id = uuid();
-    const author = note.author ?? currentNoteAuthor();
+    const author = note.author;
     set((s) => ({
       notes: [
         ...s.notes,
@@ -766,7 +740,7 @@ export const useEditorStore = create()(skipUnchanged((set, get) => ({
   }),
   addGeneralNote: (note) => {
     const id = uuid();
-    const author = note.author ?? currentNoteAuthor();
+    const author = note.author;
     set((s) => ({
       generalNotes: [
         ...s.generalNotes,

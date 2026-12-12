@@ -95,8 +95,6 @@ async function main() {
   try {
     const buildEnv = {
       DEV: String(dev),
-      OPENDRAFT_API_BASE: process.env.OPENDRAFT_API_BASE || '',
-      OPENDRAFT_COLLAB_WS_URL: process.env.OPENDRAFT_COLLAB_WS_URL || '',
       OPENDRAFT_CHANNEL: process.env.OPENDRAFT_CHANNEL || '',
     };
     await fs.cp(publicSource, staging, { recursive: true });

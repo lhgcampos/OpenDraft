@@ -149,6 +149,71 @@ test('suggests and undoes a local edit without a collaboration session', async (
   await expect(editor.locator('ins.suggestion-insert')).toHaveCount(0);
 });
 
+test('ignores stale cloud account and routing data when opening and saving a local script', async ({ desktop }) => {
+  const { app, page } = await desktop.launch();
+  await handleWelcome(page);
+  await writingSurface(page).click();
+  await page.keyboard.insertText('A kettle begins to whistle.');
+  await saveNewLibraryScript(page, 'Kitchen', 'Morning');
+  const [, projectId, scriptId] = new URL(page.url()).hash.match(/\/project\/([^/]+)\/edit\/([^/]+)$/);
+  const server = 'https://retired-account.example.invalid';
+  await page.evaluate(({ projectId, scriptId, server }) => {
+    localStorage.setItem('opendraft:collabAuth', JSON.stringify({
+      accessToken: 'expired-fixture-token',
+      user: { id: 'old-account', displayName: 'Old Account' },
+    }));
+    localStorage.setItem('opendraft:cloudApiUrl', server);
+    localStorage.setItem('opendraft:collabServerUrl', server.replace('https:', 'wss:'));
+    localStorage.setItem('opendraft:projectSource', 'cloud');
+    localStorage.setItem('opendraft:cloudProjects:old-account', JSON.stringify({ [projectId]: true }));
+    localStorage.setItem('opendraft:cloudScripts:old-account', JSON.stringify({ [`${projectId}/${scriptId}`]: true }));
+    localStorage.removeItem('opendraft:welcomed');
+    localStorage.setItem('opendraft:last-session', JSON.stringify({
+      projectId, scriptId, owner: 'old-account', at: Date.now(),
+    }));
+  }, { projectId, scriptId, server });
+  await desktop.stop(app);
+
+  const reopened = await desktop.launch();
+  const localPage = reopened.page;
+  const accountRequests = [];
+  const projectErrors = [];
+  localPage.on('pageerror', error => projectErrors.push(error.message));
+  localPage.on('request', request => {
+    if (request.url().startsWith(server)) accountRequests.push(request.url());
+  });
+  const devtools = await localPage.context().newCDPSession(localPage);
+  await devtools.send('Network.emulateNetworkConditions', {
+    offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0,
+  });
+  await expect.poll(() => localPage.evaluate(() => navigator.onLine)).toBe(false);
+  await expect(localPage.getByRole('button', { name: /Blank Document/ })).toBeVisible();
+  await handleWelcome(localPage);
+  await menu(localPage, 'File', 'Open Script…');
+  await localPage.locator('.open-from-project-dialog .open-file-manage-link').click();
+  await expect(localPage).toHaveURL(/#\/projects$/);
+  const projectCard = localPage.locator('.project-list-page .project-card');
+  await expect(projectCard).toHaveCount(1);
+  await projectCard.locator('.project-card-name').click();
+  await expect(localPage).toHaveURL(new RegExp(`#/project/${RegExp.escape(projectId)}$`));
+  await localPage.locator('.project-view').getByText('Morning', { exact: true }).click();
+  const editor = writingSurface(localPage);
+  await expect(editor).toContainText('A kettle begins to whistle.');
+
+  await menu(localPage, 'Tools', 'Suggest Changes');
+  await editor.press('End');
+  await localPage.keyboard.insertText(' A door opens.');
+  const suggestion = editor.locator('ins.suggestion-insert').filter({ hasText: 'A door opens.' });
+  await expect(suggestion).toHaveAttribute('data-suggestion-by', 'You');
+  await editor.press(`${modifier}+s`);
+  await expect.poll(() => localPage.evaluate(
+    key => window.openDraft.libraryScriptRead(key).then(script => JSON.stringify(script.content)),
+    { projectId, scriptId },
+  )).toContain('A door opens.');
+  expect(accountRequests).toEqual([]);
+  expect(projectErrors).toEqual([]);
+});
+
 test('opens, paginates and exports a feature-length screenplay through native IPC', async ({ desktop }) => {
   const { app, page } = await desktop.launch();
   const screenplay = path.join(desktop.directory, 'Feature.fountain');

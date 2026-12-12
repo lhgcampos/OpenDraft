@@ -60,7 +60,6 @@ export function createFallbackStorage() {
   ));
 
   return {
-    getDemoInfo: async () => ({ demo: false, message: null }),
 
     // ── Projects ──────────────────────────────────────────────────────
 
@@ -228,16 +227,6 @@ export function createFallbackStorage() {
     getScriptAtVersion: async () => { throw new Error('Not available in fallback mode'); },
     restoreVersion: async () => { throw new Error('Not available in fallback mode'); },
     deleteVersion: async () => { throw new Error('Not available in fallback mode'); },
-
-    // ── Collaboration (pass-through — still works via HTTP) ──────────
-
-    createCollabInvite: async () => { throw new Error('Collaboration requires network access'); },
-    validateCollabSession: async () => { throw new Error('Not available'); },
-    listCollabSessions: async () => [],
-    // i18n-ignore status payload returned by the storage layer, never shown
-    revokeCollabSession: async () => ({ message: 'ok' }),
-    // i18n-ignore status payload returned by the storage layer, never shown
-    revokeAllCollabSessions: async () => ({ message: 'ok' }),
 
     // ── Assets (not supported in fallback) ───────────────────────────
 

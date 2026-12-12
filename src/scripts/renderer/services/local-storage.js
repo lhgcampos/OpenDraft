@@ -3,7 +3,6 @@ import { prepareReviewSave } from '../utils/reviewSave.js';
 import { libraryBridge } from '../desktop/library.js';
 import { convertFileSrc } from '../desktop/bridge.js';
 import { appDataDir } from '../desktop/paths.js';
-import { getCollabWsUrl } from '../config.js';
 
 
 import { looksLikeTreatment } from '../utils/scriptFormat.js';
@@ -28,46 +27,6 @@ const EMPTY_PROPS = {
   manager_name: '', manager_contact: '', comparables: '', bio: '',
   submissions: [],
 };
-
-/**
- * Get the HTTP base URL for the collab server API.
- * Converts ws:// → http://, wss:// → https://
- */
-function getCollabApiBase() {
-  const wsUrl = getCollabWsUrl();
-  return wsUrl.replace(/^ws(s?):\/\//, 'http$1://');
-}
-
-/**
- * Make an authenticated request to the collab server.
- * Uses the shared authenticated transport.
- */
-async function collabRequest(path, options) {
-  // authedFetch attaches the access token (the collab server requires it for
-  // write operations) and renews it on 401 — access tokens last minutes, so
-  // an expired one is routine and must not sign the user out.
-  const { authedFetch, sessionSurvivesUnauthorized } = await import('./authedFetch.js');
-  const { useSettingsStore } = await import('../stores/settingsStore.js');
-  const base = getCollabApiBase();
-  const url = `${base}${path}`;
-
-  console.log(`[collabRequest] ${options?.method || 'GET'} ${url}`);
-  const res = await authedFetch(url, {
-    ...options,
-    headers: { 'Content-Type': 'application/json', ...options?.headers },
-  });
-  if (!res.ok) {
-    const detail = await res.text().catch(() => '');
-    console.error(`[collabRequest] ${url} → ${res.status}: ${detail}`);
-    // Clear stale auth on 401 so the UI prompts for re-login — unless the
-    // refresh failed for a transient reason and the session is still good.
-    if (res.status === 401 && !sessionSurvivesUnauthorized()) {
-      useSettingsStore.getState().clearCollabAuth();
-    }
-    throw new Error(`Collab API error ${res.status}: ${detail}`);
-  }
-  return res.json();
-}
 
 /**
  * Run one of the linked-file hooks (issue #135) without letting it fail the
@@ -273,43 +232,6 @@ export async function createLocalStorage() {
         },
         content,
       };
-    },
-
-    async createCollabInvite(
-      projectId,
-      scriptId,
-      collaboratorName,
-      role = 'editor',
-      expiresInHours = 1,
-      sessionNonce = '',
-    ) {
-      return collabRequest('/api/collab/invite', {
-        method: 'POST',
-        body: JSON.stringify({
-          project_id: projectId,
-          script_id: scriptId,
-          collaborator_name: collaboratorName,
-          role,
-          expires_in_hours: expiresInHours,
-          session_nonce: sessionNonce,
-        }),
-      });
-    },
-
-    async validateCollabSession(token) {
-      return collabRequest(`/api/collab/session/${token}`);
-    },
-
-    async listCollabSessions(projectId, scriptId) {
-      return collabRequest(`/api/collab/sessions/${projectId}/${scriptId}`);
-    },
-
-    async revokeCollabSession(token) {
-      return collabRequest(`/api/collab/session/${token}`, { method: 'DELETE' });
-    },
-
-    async revokeAllCollabSessions(projectId, scriptId) {
-      return collabRequest(`/api/collab/sessions/${projectId}/${scriptId}`, { method: 'DELETE' });
     },
 
     listAssets: (projectId) => library.libraryAssetList({ projectId }),

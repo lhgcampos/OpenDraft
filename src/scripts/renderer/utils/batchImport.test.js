@@ -5,8 +5,7 @@
 import { describe, it } from 'node:test';
 import { expect } from 'expect';
 
-import { addToQueue, batchCounts, batchFailure, batchItems, fallbackTitle, importBatchItem, importData, singleImport, } from './batchImport.js';
-import { ApiError } from '../services/api.js';
+import { addToQueue, batchCounts, batchItems, fallbackTitle, importBatchItem, importData, singleImport, } from './batchImport.js';
 import { importExtensions, importFormatLabel, isImportableExtension, projectImportExtensions } from './importScreenplay.js';
 import { topLevelFolderFiles } from './fileOps.js';
 import { pluginRegistry } from '../plugins/registry.js';
@@ -99,19 +98,6 @@ describe('importing', () => {
   });
 });
 
-describe('failures', () => {
-  it('says a full cloud in the server’s words, and stops the rest of the queue', () => {
-    const body = { detail: { error: 'quota_exceeded', kind: 'files', message: 'You’ve reached the Free plan limit of 5 files.', limit: 5, current: 5 } };
-    const err = new ApiError(402, body, 'Cloud API error 402: {"detail":…}', true);
-    expect(batchFailure(err)).toEqual({ message: 'You’ve reached the Free plan limit of 5 files.', stopsQueue: true });
-  });
-
-  it('keeps any other failure to its own file', () => {
-    expect(batchFailure(new Error('Not a valid .fadein archive'))).toEqual({ message: 'Not a valid .fadein archive', stopsQueue: false });
-    expect(batchFailure(new ApiError(500, null, 'Server error')).stopsQueue).toBe(false);
-  });
-});
-
 describe('review follow-ups', () => {
   it('lists a file that could not be read as failed, with why, and nothing to retry', () => {
     const [item] = batchItems([{ name: 'Pilot.fdx', bytes: null, error: 'Permission denied' }], EXTENSIONS, [], newId);
@@ -122,13 +108,6 @@ describe('review follow-ups', () => {
     const picked = [{ name: 'README.txt', bytes: bytes('notes') }];
     expect(batchItems(picked, EXTENSIONS, [], newId, true)[0].status).toBe('review');
     expect(batchItems(picked, EXTENSIONS, [], newId, false)[0].status).toBe('waiting');
-  });
-
-  it('stops the queue for a full account, not for one file over the upload size', () => {
-    const quota = (kind) => new ApiError(402, { detail: { error: 'quota_exceeded', kind, message: `${kind} limit` } }, 'x', true);
-    expect(batchFailure(quota('files')).stopsQueue).toBe(true);
-    expect(batchFailure(quota('storage')).stopsQueue).toBe(true);
-    expect(batchFailure(quota('upload'))).toEqual({ message: 'upload limit', stopsQueue: false });
   });
 
   it('takes only the files directly in a picked folder, none hidden', () => {

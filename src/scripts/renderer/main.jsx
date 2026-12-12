@@ -1,5 +1,4 @@
 import { getDesktop } from './desktop/bridge.js';
-import { onlineServicesEnabled } from './services/onlinePolicy.js';
 // First: plugins compiled in at build time (OPENDRAFT_PLUGINS, see
 // scripts/renderer_plugins.cjs) register before anything renders.
 import './registeredPlugins.js';
@@ -10,7 +9,6 @@ import App from './App.jsx';
 import { initStorage } from './services/api.js';
 import { initScratchAssets } from './services/scratchAssets.js';
 import { scheduleScratchSweep } from './services/scratchSweep.js';
-import { initDemoInfo } from './services/demoInfo.js';
 import { getOS, isNativeApp } from './services/platform.js';
 import { isPhoneDevice, watchPhoneDevice, PHONE_DEVICE_CHANGE_EVENT } from './utils/phoneDevice.js';
 import { useEditorStore } from './stores/editorStore.js';
@@ -18,7 +16,6 @@ import { initCustomFonts } from './services/customFonts.js';
 import { detectDeviceFonts } from './utils/deviceFonts.js';
 import { applyAppearance, applyNativeTheme, readAppearance } from './utils/appearance.js';
 import { initI18n } from './i18n/index.js';
-import { loadRuntimePlugins } from './plugins/runtimeLoader.js';
 import { watchFoldPosture, isFoldableDevice } from './utils/foldPosture.js';
 import { nativeKeyboardTop } from './utils/softKeyboard.js';
 
@@ -238,10 +235,6 @@ async function init() {
     console.error('[i18n] could not start; the app will stay in English', err);
   }
 
-  // The desktop editor uses its local project library. The web editor
-  // uses the HTTP API.
-  // initStorage() handles its own timeout and fallback internally —
-  // no additional wrapping needed here.
   await initStorage();
 
   // Where images go for a document that has no project yet, so the bytes never
@@ -271,28 +264,11 @@ async function init() {
   if (typeof requestIdleCallback === 'function') requestIdleCallback(findDeviceFonts, { timeout: 4000 });
   else setTimeout(findDeviceFonts, 1200);
 
-  // Fetch the backend's demo-mode flag once so CollabLoginDialog/SettingsPage
-  // can decide whether to show demo warnings. Non-blocking best-effort.
-  // Browser only: the apps keep scripts in local SQLite and need no server at
-  // launch, so this would be a request to open-draft.com on every start (and a
-  // 10 s timeout offline). Both dialogs fetch the flag themselves when opened.
-  if (onlineServicesEnabled()) initDemoInfo().catch(() => {});
-
   // Set initial native window title on desktop (for macOS Window menu)
   import('./services/platform.js').then(({ isDesktopApp }) => {
     if (!isDesktopApp()) return;
     getDesktop().setWindowTitle({ title: 'Untitled Screenplay' }).catch(() => {});
   });
-
-  // Plugins installed on the server (backend/plugins/<id>/), web only. Before
-  // the first render, so their panels, menus and editor extensions are there
-  // from the start; a missing, slow or broken plugin is logged and skipped,
-  // and this never waits longer than a few seconds.
-  try {
-    await loadRuntimePlugins();
-  } catch (err) {
-    console.error('[plugins] runtime plugins were not loaded', err);
-  }
 
   // Clear the loading-timeout diagnostic (and remove overlay if it fired early)
   if ((window )._renderTimeout) clearTimeout((window )._renderTimeout);

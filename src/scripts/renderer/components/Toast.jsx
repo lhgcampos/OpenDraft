@@ -3,8 +3,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { focusableElements, modalPortalContainer, subscribeModalLayers } from '../utils/modalAccessibility.js';
 import { movePanelHost } from '../utils/movePanelHost.js';
-import { useSettingsStore } from '../stores/settingsStore.js';
-import { addToast, withoutErrors } from '../utils/toastQueue.js';
+import { addToast } from '../utils/toastQueue.js';
 
 /** A button on the toast — Undo, most often. Running it dismisses the toast. */
 
@@ -68,14 +67,7 @@ const Toast = () => {
       setAnnouncement(previous => ({ ...previous, [message.type === 'error' ? 'assertive' : 'polite']: message }));
     };
     listeners.add(add);
-    // Errors stay until dismissed, but one raised for the previous account or
-    // connection (a failed sign-in, a document that account owned) no longer
-    // applies once a different account is signed in, or none is.
-    const unsubscribe = useSettingsStore.subscribe((state, previous) => {
-      if (state.collabAuth.user?.id === previous.collabAuth.user?.id) return;
-      setMessages(current => withoutErrors(current));
-    });
-    return () => { listeners.delete(add); unsubscribe(); };
+    return () => { listeners.delete(add); };
   }, []);
 
   const dismiss = useCallback((id) => {

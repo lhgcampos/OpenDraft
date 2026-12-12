@@ -18,8 +18,7 @@ import {
   textMentions,
 
 } from './noteThreads.js';
-import { useEditorStore, currentNoteAuthor, } from '../stores/editorStore.js';
-import { useSettingsStore } from '../stores/settingsStore.js';
+import { useEditorStore } from '../stores/editorStore.js';
 import { hydrateEditorStoresFromContent } from './hydrateStores.js';
 
 const T0 = new Date('2026-10-01T09:00:00.000Z');
@@ -178,32 +177,20 @@ describe('people and mentions', () => {
 describe('the note store', () => {
   beforeEach(() => {
     useEditorStore.setState({ notes: [], generalNotes: [], collabSelfName: null, collabPeerNames: [] });
-    useSettingsStore.setState({ collabAuth: { accessToken: null, refreshToken: null, user: null } });
   });
 
-  it('signs a new note with the collaboration name, else the account, else nothing', () => {
-    const add = () => {
+  it('preserves explicit authors and leaves ordinary local notes unsigned', () => {
+    const add = (author) => {
       const id = useEditorStore.getState().addNote({
-        content: '', anchorText: '', elementType: 'action', contextLabel: '', color: 'Yellow', sceneId: null,
+        content: '', anchorText: '', elementType: 'action', contextLabel: '', color: 'Yellow', sceneId: null, ...(author ? { author } : {}),
       });
-      return useEditorStore.getState().notes.find((n) => n.id === id);
+      return useEditorStore.getState().notes.find((note) => note.id === id);
     };
     expect(add()).not.toHaveProperty('author');
+    expect(add('Ana').author).toBe('Ana');
 
-    useSettingsStore.setState({
-      collabAuth: { accessToken: 't', refreshToken: null, user: { id: 'u', email: 'a@b.c', displayName: 'Ana', emailVerified: true } },
-    });
-    expect(add().author).toBe('Ana');
-
-    useEditorStore.getState().setCollabIdentity('Ana (laptop)', ['Ben']);
-    expect(currentNoteAuthor()).toBe('Ana (laptop)');
-    expect(add().author).toBe('Ana (laptop)');
-  });
-
-  it('signs a new general note the same way', () => {
-    useEditorStore.getState().setCollabIdentity('Ben', []);
     const id = useEditorStore.getState().addGeneralNote({ title: 't', content: '', color: 'Yellow' });
-    expect(useEditorStore.getState().generalNotes.find((n) => n.id === id)?.author).toBe('Ben');
+    expect(useEditorStore.getState().generalNotes.find((note) => note.id === id)).not.toHaveProperty('author');
   });
 
   it('repairs thread data on every load path', () => {
@@ -228,16 +215,6 @@ describe('the note store', () => {
     };
     hydrateEditorStoresFromContent({ _notes: JSON.parse(JSON.stringify([note])) });
     expect(useEditorStore.getState().notes).toEqual([note]);
-  });
-
-  it('does not touch the store when the same people are reported again', () => {
-    const s = useEditorStore.getState();
-    s.setCollabIdentity('Ana', ['Ana', 'Ben']);
-    const before = useEditorStore.getState();
-    s.setCollabIdentity('Ana', ['Ana', 'Ben']);
-    expect(useEditorStore.getState()).toBe(before);
-    s.setCollabIdentity('Ana', ['Ana']);
-    expect(useEditorStore.getState().collabPeerNames).toEqual(['Ana']);
   });
 
   it('reads a notes list that is not a list as empty', () => {

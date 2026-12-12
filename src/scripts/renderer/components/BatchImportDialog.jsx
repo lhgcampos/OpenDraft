@@ -1,4 +1,3 @@
-import { onlineServicesEnabled } from '../services/onlinePolicy.js';
 /**
  * A project's Import: several files, or a folder of them, each becoming a
  * script in the project.
@@ -17,13 +16,12 @@ import { showToast } from './Toast.jsx';
 import { pickImportFiles, } from '../utils/fileOps.js';
 import { projectImportExtensions } from '../utils/importScreenplay.js';
 import { isImportCancelled } from '../utils/pdfImportReview.js';
-import { filesFromLinks, linksIn } from '../utils/sharedLinks.js';
 import {
-  addToQueue, batchCounts, batchFailure, batchItems, importBatchItem, needsReview,
+  addToQueue, batchCounts, batchItems, importBatchItem, needsReview,
 } from '../utils/batchImport.js';
 
 
-const BatchImportDialog = ({ projectId, initial, createScript, onImported, onOpenScript, onClose, startWithLinks = false }) => {
+const BatchImportDialog = ({ projectId, initial, createScript, onImported, onOpenScript, onClose }) => {
   const { t } = useTranslation(['projects', 'common']);
   const extensions = projectImportExtensions();
   const nextId = useRef(0);
@@ -47,10 +45,8 @@ const BatchImportDialog = ({ projectId, initial, createScript, onImported, onOpe
         return;
       }
       console.error('[batch import] could not import', item.name, err);
-      const { message, stopsQueue } = batchFailure(err);
-      setItems((prev) => prev.map((i) => (
-        i.id === item.id || (stopsQueue && i.status === 'waiting') ? { ...i, status: 'failed', error: message } : i
-      )));
+      const message = err instanceof Error ? err.message : String(err);
+      update(item.id, { status: 'failed', error: message });
     }
   }, [projectId, createScript, onImported, update]);
 
@@ -85,27 +81,8 @@ const BatchImportDialog = ({ projectId, initial, createScript, onImported, onOpe
     }
   };
 
-  const online = onlineServicesEnabled();
-  const [linksOpen, setLinksOpen] = useState(online && startWithLinks);
-  const [linkText, setLinkText] = useState('');
-  const [fetching, setFetching] = useState(false);
-  const addLinks = async () => {
-    setFetching(true);
-    try {
-      const picked = await filesFromLinks(linkText, extensions);
-      setItems((prev) => addToQueue(prev, batchItems(picked, extensions, prev, newId)));
-      setLinkText('');
-      setLinksOpen(false);
-    } catch (err) {
-      console.error('[link import] could not add the links', err);
-      showToast(t('batchImport.link.failed'), 'error');
-    } finally {
-      setFetching(false);
-    }
-  };
-
   const counts = batchCounts(items);
-  const busy = counts.pending > 0 || reviewing !== null || fetching;
+  const busy = counts.pending > 0 || reviewing !== null;
 
   const statusText = (item) => {
     switch (item.status) {
@@ -133,26 +110,7 @@ const BatchImportDialog = ({ projectId, initial, createScript, onImported, onOpe
           <div className="batch-import-add">
             <button type="button" onClick={() => { void add(false); }}>{t('batchImport.addFiles')}</button>
               <button type="button" onClick={() => { void add(true); }}>{t('batchImport.addFolder')}</button>
-            {online && !linksOpen && <button type="button" onClick={() => setLinksOpen(true)}>{t('batchImport.link.add')}</button>}
           </div>
-          {linksOpen && (
-            <div className="batch-import-links">
-              <label htmlFor="batch-import-links">{t('batchImport.link.label')}</label>
-              <textarea
-                id="batch-import-links"
-                className="props-textarea"
-                rows={4}
-                autoFocus
-                value={linkText}
-                disabled={fetching}
-                onChange={(e) => setLinkText(e.target.value)}
-              />
-              <p className="batch-import-note">{t('batchImport.link.note')}</p>
-              <button type="button" disabled={fetching || linksIn(linkText).length === 0} onClick={() => { void addLinks(); }}>
-                {fetching ? t('batchImport.link.fetching') : t('batchImport.link.fetch')}
-              </button>
-            </div>
-          )}
           {items.some((i) => needsReview(i.ext)) && <p className="batch-import-note">{t('batchImport.reviewNote')}</p>}
           {items.some((i) => i.status === 'review' && !needsReview(i.ext)) && <p className="batch-import-note">{t('batchImport.textNote')}</p>}
           {items.some((i) => i.ext === 'docx' && i.status !== 'skipped') && <p className="batch-import-note">{t('batchImport.wordNote')}</p>}

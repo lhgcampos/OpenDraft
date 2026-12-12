@@ -29,12 +29,10 @@ import { noteEntryLabel } from '../utils/noteNumbering.js';
 import {
   isNoteResolved,
   knownPeople,
-  noteIsForPerson,
   samePerson,
   splitMention,
 
 } from '../utils/noteThreads.js';
-import { useSettingsStore } from '../stores/settingsStore.js';
 import Select from './Select.jsx';
 import NoteThread, { MentionDropdown } from './NoteThread.jsx';
 import {
@@ -268,42 +266,13 @@ const ScriptNotes = ({ editor, style }) => {
   const selectedText = useEditorSelector(scriptNotesOpen ? editor : null, readAnnotationSelection, null, 'the note selection');
 
   const { assets } = useAssetStore();
-  const { currentProject, currentScriptId } = useProjectStore();
+  const { currentProject } = useProjectStore();
   const projectId = currentProject?.id ?? null;
 
   // ── Who notes are from and for ──
   const showResolved = useEditorStore((st) => st.notesShowResolved);
   const setShowResolved = useEditorStore((st) => st.setNotesShowResolved);
-  const collabSelfName = useEditorStore((st) => st.collabSelfName);
-  const collabPeerNames = useEditorStore((st) => st.collabPeerNames);
-  const accountName = useSettingsStore((st) => st.collabAuth.user?.displayName ?? '');
-  const signedIn = useSettingsStore((st) => !!st.collabAuth.accessToken);
-  const me = (collabSelfName || accountName).trim();
-
-  // The people invited to collaborate on this script, from the collaboration
-  // server, so a note can be assigned to someone who is not online right now.
-  // Only the account that sent the invites can list them; for anyone else
-  // this quietly finds nobody and the panel falls back to who is connected.
-  const [invitedNames, setInvitedNames] = useState([]);
-  useEffect(() => {
-    setInvitedNames([]);
-    if (!onlineServicesEnabled() || !scriptNotesOpen || !signedIn || !projectId || !currentScriptId) return;
-    let cancelled = false;
-    api.listCollabSessions(projectId, currentScriptId)
-      .then((sessions) => {
-        if (!cancelled) setInvitedNames(sessions.map((x) => x.collaborator_name).filter(Boolean));
-      })
-      .catch(() => { /* offline, or no server: who is connected is enough */ });
-    return () => { cancelled = true; };
-  }, [scriptNotesOpen, signedIn, projectId, currentScriptId]);
-
-  const people = useMemo(
-    () => knownPeople([...notes, ...generalNotes], [me, ...collabPeerNames, ...invitedNames]),
-    [notes, generalNotes, me, collabPeerNames, invitedNames],
-  );
-
-  /** Only notes waiting on the writer: assigned to them or mentioning them. */
-  const [forMeOnly, setForMeOnly] = useState(false);
+  const people = useMemo(() => knownPeople([...notes, ...generalNotes], []), [notes, generalNotes]);
 
   // Which notes print, and what number each will carry. Null while nothing
   // prints, which is what keeps the panel exactly as it was for everyone who
@@ -417,14 +386,13 @@ const ScriptNotes = ({ editor, style }) => {
     };
   }, [notes]);
 
-  /** The thread filters both tabs share: resolved notes, and notes for me. */
+  /** Both tabs use the same resolved filter. */
   const passesThreadFilters = useCallback(
     (n) => {
       if (!showResolved && isNoteResolved(n)) return false;
-      if (forMeOnly && me && !noteIsForPerson(n, me)) return false;
       return true;
     },
-    [showResolved, forMeOnly, me],
+    [showResolved],
   );
 
   const filteredNotes = useMemo(() => {
@@ -448,11 +416,6 @@ const ScriptNotes = ({ editor, style }) => {
     () => notes.filter(isNoteResolved).length + generalNotes.filter(isNoteResolved).length,
     [notes, generalNotes],
   );
-  const forMeCount = useMemo(
-    () => (me ? [...notes, ...generalNotes].filter((n) => !isNoteResolved(n) && noteIsForPerson(n, me)).length : 0),
-    [notes, generalNotes, me],
-  );
-
   const isFiltered = localFilter.elementType || localFilter.contextLabel || localFilter.color || localFilter.noteId;
   /** Fewer notes are listed than exist — said in the tab count. */
   const scriptCountFiltered = filteredNotes.length !== notes.length;
@@ -678,7 +641,7 @@ const ScriptNotes = ({ editor, style }) => {
   });
 
   const renderThreadContent = (text) => (
-    <NoteContentDisplay content={text} assets={assets} projectId={projectId} people={people} me={me} />
+    <NoteContentDisplay content={text} assets={assets} projectId={projectId} people={people} />
   );
 
   const { shouldRender, animationState } = useDelayedUnmount(scriptNotesOpen, panelCloseDelay());
@@ -747,18 +710,8 @@ const ScriptNotes = ({ editor, style }) => {
       </div>
 
       {/* ── Thread filters, shared by both tabs ── */}
-      {(resolvedCount > 0 || me) && (
+      {resolvedCount > 0 && (
         <div className="sn-thread-filters">
-          {me && (
-            <button
-              className={`sn-chip${forMeOnly ? ' active' : ''}`}
-              onClick={() => setForMeOnly((v) => !v)}
-              title={t('notes.forMeTitle')}
-              aria-pressed={forMeOnly}
-            >
-              {forMeCount > 0 ? t('notes.forMeCount', { n: forMeCount }) : t('notes.forMe')}
-            </button>
-          )}
           {resolvedCount > 0 && (
             <label className="sn-show-resolved">
               <input
@@ -880,7 +833,7 @@ const ScriptNotes = ({ editor, style }) => {
           <div className="script-notes-empty">
             {notes.length === 0
               ? t('notes.emptyNone')
-              : !isFiltered && !forMeOnly && !showResolved && notes.every(isNoteResolved)
+              : !isFiltered && !showResolved && notes.every(isNoteResolved)
                 ? t('notes.emptyResolved')
                 : t('notes.emptyFilter')}
           </div>
@@ -982,7 +935,6 @@ const ScriptNotes = ({ editor, style }) => {
                         assets={assets}
                         projectId={projectId}
                         people={people}
-                        me={me}
                       />
                     ) : (
                       <span className="note-item-placeholder">{t('notes.clickToAdd')}</span>
@@ -992,7 +944,6 @@ const ScriptNotes = ({ editor, style }) => {
 
                 <NoteThread
                   note={note}
-                  me={me}
                   people={people}
                   assets={assets}
                   onUpdate={(updates) => updateNote(note.id, updates)}
@@ -1128,7 +1079,7 @@ const ScriptNotes = ({ editor, style }) => {
                       >
                         {gn.title && <div className="general-note-title">{gn.title}</div>}
                         {gn.content ? (
-                          <NoteContentDisplay content={gn.content} assets={assets} projectId={projectId} people={people} me={me} />
+                          <NoteContentDisplay content={gn.content} assets={assets} projectId={projectId} people={people} />
                         ) : (
                           <span className="note-item-placeholder">
                             {gn.title ? '' : t('notes.clickToAdd')}
@@ -1138,7 +1089,6 @@ const ScriptNotes = ({ editor, style }) => {
                     )}
                     <NoteThread
                       note={gn}
-                      me={me}
                       people={people}
                       assets={assets}
                       onUpdate={(updates) => updateGeneralNote(gn.id, updates)}
