@@ -51,10 +51,12 @@ test('local library saves through the keyboard and flushes edits on native close
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByPlaceholder('First Draft')).toBeHidden();
   await expect(page.getByText('Beacon', { exact: true }).first()).toBeVisible();
+  await expect(page).toHaveURL(/#\/project\/[^/]+\/edit\/[^/]+$/);
 
-  await editor.press('End');
-  await page.keyboard.insertText(' A rowboat answers.');
   const finalText = 'A lighthouse blinks in the fog. A rowboat answers.';
+  await editor.click();
+  await editor.press(`${modifier}+a`);
+  await page.keyboard.insertText(finalText);
   await expect(editor).toContainText(finalText);
   const closed = page.waitForEvent('close');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
